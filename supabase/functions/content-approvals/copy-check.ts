@@ -22,6 +22,9 @@ export type PostTarget = {
   social_account_id: string | null;
   asset_ids: string[];
   campaign_mode: "keyword" | "non_search" | null;
+  // The claims the post cites now (post_claims). A reader that omits it
+  // gets no claim-removal allowance below.
+  linked_claim_ids?: string[];
 };
 
 export type CopyCheckDeps = {
@@ -51,6 +54,19 @@ export function targetOf(p: PostTarget): DraftTarget {
   };
 }
 
+// A copy edit that only takes claims away (every claim it keeps is one the
+// post already cites, and it drops at least one) may leave the post under
+// the drafter's minimum: removing an unsupported claim must not need a
+// replacement citation. Every other lint problem still refuses the edit,
+// and the shortfall is returned as a warning so review sees a post with
+// less client-specific evidence. The drafter itself is unchanged.
+export function removalOnly(proposed: string[], linked: string[] | undefined): boolean {
+  if (!linked) return false;
+  const now = new Set(linked.map((c) => c.toLowerCase()));
+  const kept = new Set(proposed.map((c) => c.toLowerCase()));
+  return [...kept].every((c) => now.has(c)) && kept.size < now.size;
+}
+
 export function createCopyCheck(deps: CopyCheckDeps) {
   return async function check(clientId: string, postId: string, copy: string, claimIds: string[]): Promise<CopyCheckResult> {
     const post = await deps.postTarget(clientId, postId);
@@ -71,9 +87,14 @@ export function createCopyCheck(deps: CopyCheckDeps) {
     const state = input.client.state ?? null;
     const lint = lintDraft(built.brief, { copy, claim_ids: claimIds, asset_ids: target.assetIds },
       { gazetteer: (state && deps.gazetteer?.[state]) || [] });
-    if (!lint.ok) {
+    const shortOnly = !lint.ok && lint.problems.every((p) => p.code === "too_few_claims") && removalOnly(claimIds, post.linked_claim_ids);
+    if (!lint.ok && !shortOnly) {
       return { ok: false, code: "lint_failed", message: lint.problems.map((p) => `${p.code}: ${p.message}`).join(" "), problems: lint.problems };
     }
-    return { ok: true, brief_hash: await briefHash(built.brief), warnings: lint.warnings };
+    const warnings = shortOnly
+      ? [...lint.warnings, { code: "claims_removed_below_minimum",
+          message: `This edit only removes claims the post cited; it now links ${new Set(claimIds).size}, below the minimum of ${built.brief.allowed_facts.min_claims}. Review it as a post with less client-specific evidence.` }]
+      : lint.warnings;
+    return { ok: true, brief_hash: await briefHash(built.brief), warnings };
   };
 }
