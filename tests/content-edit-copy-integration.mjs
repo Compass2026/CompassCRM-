@@ -146,7 +146,8 @@ try {
   const { post_id: drafted, run_id: run, review_task_id: oldTask } = s.body;
   assert.equal(sql(`select post_id from drafter_runs where id = '${run}'`), drafted, "the run points back at its post");
 
-  const t = await postTarget(C, drafted);
+  const { linked_claim_ids: linked, ...t } = await postTarget(C, drafted);
+  assert.deepEqual([...linked].sort(), [OC, WARRANTY].sort(), "the reader returns the claims the post cites now");
   const runMode = sql(`select coalesce(target->>'campaignMode', '') from drafter_runs where id = '${run}'`);
   assert.deepEqual(t, {
     platform: "google_business", post_type: "standard", search_intent: "commercial", service_id: ROOF, keyword_id: KW, offer_id: null,
@@ -231,6 +232,32 @@ try {
   const v = await callApprovals({ mode: "version" });
   assert.deepEqual(v.body.edit_kinds, ["replace_media", "replace_copy"]);
   ok("A replay answers with the receipt; revise_status shows the post in review; version lists replace_copy");
+
+  // 4d. Removing the last claim the post cites: allowed below the minimum, with a warning. Once nothing is cited,
+  // another edit without a claim is no longer a removal and is refused as before.
+  const PLAIN = `Planning a roof replacement for your Wentzville home? ${NAME} keeps the work straightforward, from the first inspection ` +
+    "to a clear estimate you can plan around. Before you call, note where you have seen leaks or stains, and roughly when the roof " +
+    "was last replaced. When your roof is showing its age, see how our roof replacement process works and request a quote.";
+  const hashOf = async () => (await callApprovals({ mode: "batch", client_id: C, channel: "google_business" })).body.items.find((i) => i.id === drafted).review_hash;
+  const removeReq = (op, copy, hash) => req({ operation_id: op, post: { ...req().post, review_hash: hash },
+    change: { kind: "replace_copy", copy, claim_ids: [] } });
+  const removed = await callApprovals(removeReq("sandbox-copy-remove", PLAIN, await hashOf()));
+  assert.equal(removed.status, 201, JSON.stringify(removed.body));
+  assert.equal(sql(`select count(*) from post_claims where post_id = '${drafted}'`), "0");
+  assert.equal(sql(`select review_status || '|' || publish_status || '|' || (approved_hash is null) from social_posts where id = '${drafted}'`), "in_review|not_scheduled|true");
+  assert.ok(removed.body.receipt.result.lint_warnings.some((w) => w.code === "claims_removed_below_minimum"), JSON.stringify(removed.body.receipt.result));
+  assert.equal(removed.body.receipt.result.unlinked_claims[0], OC);
+  const grounding = (copyExpr) => sql(`select coalesce(array_to_string(social_post_grounding_problems(
+      jsonb_populate_record(p, jsonb_build_object('copy', ${copyExpr}))), ' | '), '') from social_posts p where id = '${drafted}'`);
+  assert.equal(grounding("p.copy"), "", "the removal's own copy passes grounding (review, approval, publishing)");
+  assert.match(grounding("p.copy || ' Call today.'"), /needs at least one confirmed or sourced claim/, "any other copy meets the minimum again");
+  const afterRemoval = snap(drafted);
+  const again2 = await callApprovals(removeReq("sandbox-copy-remove-again", PLAIN.replace("request a quote", "ask for a quote"), await hashOf()));
+  assert.equal(again2.status, 422, JSON.stringify(again2.body));
+  assert.equal(again2.body.error, "lint_failed");
+  assert.match(again2.body.message, /too_few_claims/);
+  assert.equal(snap(drafted), afterRemoval);
+  ok("Removing the post's last claim: saved below the minimum with a warning, still in review and unapproved; a further claimless edit is refused");
 
   console.log(`Copy edit integration checks passed (${checks.length}).`);
 } catch (e) {
