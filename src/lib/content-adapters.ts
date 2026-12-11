@@ -447,7 +447,7 @@ function matchesWritePath(adapter: ContentAdapterKey, kind: ChangeKind, path: st
     }
     case "markdown_blog": {
       const dir = (paths.blog_dir ?? "content/blog").replace(/\/$/, "");
-      if (kind === "blog_post") return new RegExp(`^${escape(dir)}/[^/]+\\.(mdx?|markdown)$`).test(path);
+      if (kind === "blog_post") return new RegExp(`^${escape(dir)}/[^/]+\\.(mdx?|markdown)$`).test(path) || isBlogImage(path, paths);
       return false;
     }
     default:
@@ -478,6 +478,15 @@ export function validateContentEntry(
   // Foundation (Nov 2026): a hero image is only ever part of a post's commit,
   // so an image without the generated posts file beside it is not a data entry.
   const foundationPosts = adapter === "foundation_brand_content" ? foundationPostsFile(paths ?? {}) : null;
+  if (adapter === "markdown_blog") {
+    const dir = (paths?.blog_dir ?? "content/blog").replace(/\/$/, "");
+    for (const file of filePaths.filter((p) => isBlogImage(p, paths ?? {}))) {
+      const slug = file.slice(file.lastIndexOf("/") + 1).replace(/-[0-9a-f]{12}\.(png|jpe?g|webp)$/, "");
+      if (!["md", "mdx", "markdown"].some((ext) => filePaths.includes(`${dir}/${slug}.${ext}`))) {
+        return { ok: false, kinds: [], reason: "a Markdown hero image must be committed with its matching article: use a preview branch and a pull request" };
+      }
+    }
+  }
   if (foundationPosts && !filePaths.includes(foundationPosts) && filePaths.some((p) => isBlogImage(p, paths ?? {}))) {
     return { ok: false, kinds: [], reason: `a hero image is published only in the same commit as its post (${foundationPosts}): use a preview branch and a pull request` };
   }

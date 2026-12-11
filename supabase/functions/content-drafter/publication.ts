@@ -27,6 +27,7 @@
 // JSON blogs; `tldr: true` puts the summary in the Article's `tldr` slot
 // (rendered between the H1 and the hero) instead of the body's first paragraph.
 import { bodyWithTldr } from "./tldr.ts";
+import { editorialDate } from "./editorial-date.ts";
 import { blockHrefs, checkFoundationContract, FOUNDATION_ADAPTER, foundationHref, foundationPostsFile, markdownToBlocks,
   readCompassPosts, writeCompassPosts, type Block, type FoundationArticle } from "./foundation-blog.ts";
 export type BlogHero = {
@@ -39,6 +40,7 @@ export type BlogRelease = {
   h1: string; body_markdown: string; cta: { text: string; url: string | null };
   /** The approved TL;DR, when the release carries one. */
   tldr?: string | null;
+  structured_data?: { compass_editorial_date?: string | null } | null;
   internal_links: { url: string; anchor: string }[];
   destination: {
     site_id: string; url: string; repo_url: string; branch: string;
@@ -85,7 +87,7 @@ const HERO_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jp
 export function heroImagePlan(r: BlogRelease, contract: Record<string, unknown>): { path: string; src: string } {
   const h = r.hero!;
   if (contract.hero_image !== true) fail("Website needs the Compass blog hero image upgrade before publishing this article");
-  if (!["lucas_json", "json_blog", FOUNDATION_ADAPTER].includes(r.destination.content_adapter)) fail("This website's adapter cannot carry a hero image yet");
+  if (!["lucas_json", "json_blog", "markdown_blog", FOUNDATION_ADAPTER].includes(r.destination.content_adapter)) fail("This website's adapter cannot carry a hero image yet");
   const dir = String(contract.hero_image_dir ?? "");
   const prefix = String(contract.hero_image_url_prefix ?? "");
   const recorded = (r.destination.content_paths.blog_images ?? "public/blog/images").replace(/\/$/, "");
@@ -118,6 +120,8 @@ export function preparePublication(r: BlogRelease, releaseHash: string, read: Re
   if (!/^[0-9a-f]{40}$/.test(read.head)) fail("Repository head is missing");
   if (!/^sha256:[0-9a-f]{64}$/.test(releaseHash) || !r.keyword_id) fail("A released keyword-backed article is required");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail("Publication date is invalid");
+  const actualDate = date;
+  date = editorialDate(r.structured_data?.compass_editorial_date, date);
   validatePublishableMarkdown(r.body_markdown);
   const tldr = r.tldr?.trim() || null;
   if (tldr && (/[\[\]<>{}\n]/.test(tldr) || /```|~~~/.test(tldr))) fail("The TL;DR contains syntax that requires manual review");
@@ -133,7 +137,7 @@ export function preparePublication(r: BlogRelease, releaseHash: string, read: Re
   const marker = { draft_id: r.draft_id, release_hash: releaseHash, keyword_id: r.keyword_id, version: r.version };
   const hero = r.hero ? heroImagePlan(r, contract) : null;
   // The site's own TL;DR slot, or the first paragraph of the body: never both.
-  const tldrSlot = !!tldr && contract.tldr === true && ["lucas_json", "json_blog"].includes(d.content_adapter);
+  const tldrSlot = !!tldr && contract.tldr === true && ["lucas_json", "json_blog", "markdown_blog"].includes(d.content_adapter);
   // In the body, the summary would land under the hero: the order is title, TL;DR, hero.
   if (tldr && hero && !tldrSlot) fail("Website needs the Compass blog TL;DR upgrade (tldr: true) to show the summary above its hero image");
   const body = tldrSlot ? r.body_markdown : bodyWithTldr(r.body_markdown, tldr);
@@ -144,7 +148,7 @@ export function preparePublication(r: BlogRelease, releaseHash: string, read: Re
     if (!Array.isArray(posts)) fail("The site's blog JSON must be an array");
     const matches = posts.filter((p: { slug?: string }) => p.slug === r.slug);
     const article = { slug: r.slug, title: r.title, description: r.meta_description,
-      metaTitle: r.meta_title, h1: r.h1, ...(tldrSlot ? { tldr } : {}), datePublished: date, dateModified: date,
+      metaTitle: r.meta_title, h1: r.h1, ...(tldrSlot ? { tldr } : {}), datePublished: date, dateModified: actualDate,
       bodyMarkdown: body, cta: r.cta,
       ...(hero ? { heroImage: { src: hero.src, alt: r.hero!.alt, width: r.hero!.width, height: r.hero!.height, illustrative: r.hero!.illustrative } } : {}),
       compass: marker };
@@ -162,14 +166,19 @@ export function preparePublication(r: BlogRelease, releaseHash: string, read: Re
   if (r.cta.url && !/^https:\/\/[^\s<>()[\]{}]+$/.test(r.cta.url)) fail("CTA URL is invalid");
   if (/[\[\]\n\r<>{}]/.test(r.cta.text)) fail("CTA text requires manual review");
   const content = ["---", `title: ${q(r.title)}`, `meta_title: ${q(r.meta_title)}`, `h1: ${q(r.h1)}`,
-    `date: ${q(date)}`, `excerpt: ${q(r.meta_description)}`, `compass_draft_id: ${q(r.draft_id)}`,
+    ...(tldrSlot ? [`tldr: ${q(tldr!)}`] : []),
+    ...(hero ? [`hero_image: ${JSON.stringify({ src: hero.src, alt: r.hero!.alt, width: r.hero!.width, height: r.hero!.height, illustrative: r.hero!.illustrative })}`] : []),
+    `date: ${q(date)}`, ...(date !== actualDate ? [`updated: ${q(actualDate)}`] : []), `excerpt: ${q(r.meta_description)}`, `compass_draft_id: ${q(r.draft_id)}`,
     `compass_release_hash: ${q(releaseHash)}`, `keyword_id: ${q(r.keyword_id)}`, "---", "",
     body, "", r.cta.url ? `[${r.cta.text}](${r.cta.url})` : r.cta.text, ""].join("\n");
   if (existing) {
-    if (existing.content === content) return { expected_head: read.head, url, files: [], already_present: true, hero_src: null, tldr_mode: tldr ? "body" : null };
+    if (existing.content === content) {
+      if (heroFiles.length) fail("The approved article is on the site but its hero image is missing. Review the repository");
+      return { expected_head: read.head, url, files: [], already_present: true, hero_src: hero?.src ?? null, tldr_mode: tldr ? (tldrSlot ? "slot" : "body") : null };
+    }
     return fail("Blog slug already exists. Review the existing article before publishing");
   }
-  return { expected_head: read.head, url, files: [{ path, content }], already_present: false, hero_src: null, tldr_mode: tldr ? "body" : null };
+  return { expected_head: read.head, url, files: [{ path, content }, ...heroFiles], already_present: false, hero_src: hero?.src ?? null, tldr_mode: tldr ? (tldrSlot ? "slot" : "body") : null };
 }
 
 // ── Foundation v1 (foundation_brand_content) ───────────────────────────────
