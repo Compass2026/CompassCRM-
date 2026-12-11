@@ -62,7 +62,15 @@ export function verifyLiveArticle(html: string, r: BlogRelease, hash: string, ur
     if (!heroSrc) return false;
     const shown = [...html.matchAll(/<img\b[^>]*>/gi)].some(([tag]) => {
       const src = attr(tag, "src"); const alt = attr(tag, "alt");
-      return !!src && !!alt && (src[2] ?? src[3]).replace(/^https?:\/\/[^/]+/, "") === heroSrc && plain(alt[2] ?? alt[3]) === plain(r.hero!.alt);
+      if (!src || !alt || plain(alt[2] ?? alt[3]) !== plain(r.hero!.alt)) return false;
+      try {
+        const rendered = new URL(src[2] ?? src[3], url);
+        const expected = new URL(heroSrc, url);
+        // Next.js deployment protection adds this cache-busting parameter to
+        // static assets. It does not change the approved image identity.
+        rendered.searchParams.delete("dpl");
+        return rendered.href === expected.href;
+      } catch { return false; }
     });
     if (!shown) return false;
   }
