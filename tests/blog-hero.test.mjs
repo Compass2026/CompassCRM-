@@ -88,6 +88,12 @@ test('live verification requires the approved hero with its alt text', () => {
   const good = page(`<picture><source type="image/webp" srcset="${src.replace('.png', '-640.webp')} 640w"><img src="${src}" alt="${hero.alt}" width="1730" height="909"></picture>`);
   assert.equal(verifyLiveArticle(good, release, hash, url, src), true);
   assert.equal(verifyLiveArticle(good.replace(`src="${src}"`, `src="https://www.example.test${src}"`), release, hash, url, src), true);
+  for (const rendered of [src + '?dpl=dpl_example', 'https://www.example.test' + src + '?dpl=dpl_example']) {
+    assert.equal(verifyLiveArticle(good.replace(`src="${src}"`, `src="${rendered}"`), release, hash, url, src), true);
+  }
+  for (const rendered of [src + '?width=10', src + '?dpl=dpl_example&amp;width=10', 'https://other.example.test' + src, '/blog/images/wrong.png?dpl=dpl_example']) {
+    assert.equal(verifyLiveArticle(good.replace(`src="${src}"`, `src="${rendered}"`), release, hash, url, src), false);
+  }
   assert.equal(verifyLiveArticle(page(`<img src="${src}" alt="Something else">`), release, hash, url, src), false);
   assert.equal(verifyLiveArticle(page(''), release, hash, url, src), false);
   assert.equal(verifyLiveArticle(good, release, hash, url, null), false);
