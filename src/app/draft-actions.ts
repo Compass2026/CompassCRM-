@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireTeamMember } from "@/lib/team";
 import { isUuid } from "@/lib/tasks";
 import type { Database } from "@/lib/database.types";
+import { editorialDate } from "../../supabase/functions/content-drafter/editorial-date";
 
 type DraftUpdate = Database["public"]["Tables"]["content_drafts"]["Update"];
 
@@ -129,13 +130,25 @@ export async function saveDraftAction(clientId: string, draftId: string, version
   if (links.some((l) => !/^https?:\/\/\S+$/.test(l.url))) return { error: "Internal links are one per line: the URL, then the anchor text." };
   const ctaUrl = str("cta_url");
   if (ctaUrl && !/^https?:\/\/\S+$/.test(ctaUrl)) return { error: "The CTA link must be a full http(s) URL." };
+  const displayDate = str("editorial_date");
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  try { editorialDate(displayDate, today); } catch (e) { return { error: String((e as Error).message) }; }
   const supabase = await start();
   if (!supabase) return { error: NOT_TEAM };
+  const { data: currentDraft, error: readError } = await supabase.from("content_drafts").select("structured_data")
+    .eq("id", draftId).eq("client_id", clientId).eq("version", version).in("status", ["draft", "rejected"]).maybeSingle();
+  if (readError) return { error: draftError(readError.message) };
+  if (!currentDraft) return { error: CHANGED };
+  const structured = currentDraft.structured_data && typeof currentDraft.structured_data === "object" && !Array.isArray(currentDraft.structured_data)
+    ? { ...currentDraft.structured_data } : {};
+  if (displayDate) structured.compass_editorial_date = displayDate;
+  else delete structured.compass_editorial_date;
   const { data, error } = await supabase.from("content_drafts").update({
     title: str("title") || null, slug: slug || null, meta_title: str("meta_title") || null, meta_description: str("meta_description") || null,
     h1: str("h1") || null, tldr: str("tldr").replace(/\s+/g, " ") || null,
     body_markdown: String(form.get("body_markdown") ?? "") || null, outline, internal_links: links,
     cta: { text: str("cta_text"), url: ctaUrl || null },
+    structured_data: structured,
   }).eq("id", draftId).eq("client_id", clientId).eq("version", version).in("status", ["draft", "rejected"]).select("id");
   if (error) return { error: draftError(error.message) };
   if (!data?.length) return { error: CHANGED };

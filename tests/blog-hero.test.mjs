@@ -63,8 +63,8 @@ test('an older site contract refuses a hero article instead of dropping the imag
   assert.throws(() => preparePublication(release, hash, read({ ...heroContract, hero_image_url_prefix: 'https://cdn/' }), '2026-10-15', b64), /URL prefix/);
   assert.throws(() => preparePublication({ ...release, destination: { ...release.destination, content_adapter: 'markdown_blog',
     content_paths: { blog_dir: 'content/blog', blog_route: '/blog/{slug}' } } }, hash,
-    { ...read({ ...heroContract, adapter: 'markdown_blog' }), files: [{ path: 'compass-blog.json', content: JSON.stringify({ ...heroContract, adapter: 'markdown_blog' }) }] },
-    '2026-10-15', b64), /cannot carry a hero/);
+    { ...read({ ...v1, adapter: 'markdown_blog' }), files: [{ path: 'compass-blog.json', content: JSON.stringify({ ...v1, adapter: 'markdown_blog' }) }] },
+    '2026-10-15', b64), /hero image upgrade/);
   assert.throws(() => preparePublication(release, hash, read(), '2026-10-15'), /could not be loaded/);
   assert.throws(() => preparePublication({ ...release, hero: { ...hero, alt: ' ' } }, hash, read(), '2026-10-15', b64), /alt text/);
 });

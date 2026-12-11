@@ -180,6 +180,7 @@ export default async function DraftPage({ params }: { params: Promise<{ clientId
           </div>
           <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-y-1 text-xs [&>dd]:[overflow-wrap:anywhere]">
             <dt className="text-muted-foreground">Slug</dt><dd className="font-mono">/{d.slug}</dd>
+            <dt className="text-muted-foreground">Display date</dt><dd>{(d.structured_data as { compass_editorial_date?: string } | null)?.compass_editorial_date || "Publication day"}</dd>
             <dt className="text-muted-foreground">Meta title</dt><dd>{d.meta_title} <span className="text-muted-foreground">({(d.meta_title ?? "").length})</span></dd>
             <dt className="text-muted-foreground">Meta description</dt><dd>{d.meta_description} <span className="text-muted-foreground">({(d.meta_description ?? "").length})</span></dd>
             <dt className="text-muted-foreground">Outline</dt>
@@ -297,6 +298,7 @@ export default async function DraftPage({ params }: { params: Promise<{ clientId
           <h3 className="text-sm font-semibold">Edit</h3>
           <EditDraftForm clientId={clientId} draftId={draftId} version={d.version} claims={usable} linked={linkedIds}
             draft={{ title: d.title, slug: d.slug, meta_title: d.meta_title, meta_description: d.meta_description, h1: d.h1, tldr: d.tldr,
+                     editorial_date: (d.structured_data as { compass_editorial_date?: string } | null)?.compass_editorial_date,
                      outline, body_markdown: d.body_markdown, internal_links: links, cta }} />
         </section>
       )}

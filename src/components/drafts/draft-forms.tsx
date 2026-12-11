@@ -144,7 +144,7 @@ export function RegenerateForm({ clientId, draftId }: { clientId: string; draftI
 type Claim = { id: string; claim: string; status: string; source: string | null };
 export function EditDraftForm({ clientId, draftId, version, draft, claims, linked }: {
   clientId: string; draftId: string; version: number; claims: Claim[]; linked: string[];
-  draft: { title: string | null; slug: string | null; meta_title: string | null; meta_description: string | null; h1: string | null; tldr?: string | null;
+  draft: { title: string | null; slug: string | null; meta_title: string | null; meta_description: string | null; h1: string | null; tldr?: string | null; editorial_date?: string | null;
     outline: { level: number; heading: string }[]; body_markdown: string | null; internal_links: { url: string; anchor: string }[]; cta: { text?: string; url?: string | null } };
 }) {
   const [state, action, pending] = useActionState(saveDraftAction.bind(null, clientId, draftId, version), {});
@@ -154,6 +154,11 @@ export function EditDraftForm({ clientId, draftId, version, draft, claims, linke
       <div className="grid gap-3 sm:grid-cols-2">
         <div className={f}><Label htmlFor="d_title">Title</Label><Input id="d_title" name="title" defaultValue={draft.title ?? ""} /></div>
         <div className={f}><Label htmlFor="d_slug">Slug</Label><Input id="d_slug" name="slug" defaultValue={draft.slug ?? ""} /></div>
+        <div className={`${f} sm:col-span-2`}>
+          <Label htmlFor="d_editorial_date">Article display date</Label>
+          <Input id="d_editorial_date" name="editorial_date" type="date" defaultValue={draft.editorial_date ?? ""} />
+          <p className="text-xs text-muted-foreground">Optional date shown on the article. Leave blank to use its publication day. Actual publishing records keep their real timestamps. Changes require a fresh content review.</p>
+        </div>
         <div className={f}><Label htmlFor="d_mt">Meta title</Label><Input id="d_mt" name="meta_title" defaultValue={draft.meta_title ?? ""} /></div>
         <div className={f}><Label htmlFor="d_h1">H1</Label><Input id="d_h1" name="h1" defaultValue={draft.h1 ?? ""} /></div>
         <div className={`${f} sm:col-span-2`}><Label htmlFor="d_md">Meta description</Label><Input id="d_md" name="meta_description" defaultValue={draft.meta_description ?? ""} /></div>
