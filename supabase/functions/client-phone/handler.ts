@@ -131,7 +131,7 @@ export function createClientPhone(
         check(
           db
             .from("client_voice_calls")
-            .select("id,direction,status,duration,created_at")
+            .select("id,direction,from_number,to_number,status,duration,created_at")
             .eq("client_id", cid)
             .eq("inquiry_id", i.id)
             .order("created_at", { ascending: false })
