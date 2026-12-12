@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import webhooks from 'twilio/lib/webhooks/webhooks.js';
+import {createMobileCallback} from '../supabase/functions/client-mobile-callback/handler.ts';
+import {startMobileCallback,refreshMobileCallbacks} from '../supabase/functions/client-phone/mobile-callback.ts';
+const id='11111111-1111-4111-8111-111111111111',ac='AC'+'a'.repeat(32),parent='CA'+'b'.repeat(32),child='CA'+'c'.repeat(32),base='https://example.test/functions/v1/client-mobile-callback';
+function fixture(){
+ const call={id,client_id:'client',inquiry_id:'lead',actor_id:'actor',direction:'outbound',callback_request_id:'request',callback_account_sid:ac,callback_mobile_number:'+12025550102',from_number:'+18005550100',to_number:'+12025550101',callback_phase:'starting',provider_sid:null,status:'calling-mobile',expires_at:new Date(Date.now()+120000).toISOString()};
+ const tables={client_voice_calls:[call],client_voice_settings:[{client_id:'client',enabled:true,mobile_callback_enabled:true,forward_number:call.callback_mobile_number,max_call_seconds:3600}],clients:[{id:'client',status:'active'}],crm_lite_settings:[{client_id:'client',enabled:true,portal_enabled:true}],team_members:[],portal_users:[{client_id:'client',auth_user_id:'actor',is_active:true}]};
+ let reserved=false;
+ const db={tables,rpc:async name=>name==='communication_subaccount_secrets'?{data:{auth_token:'token',api_key:'key',api_secret:'secret'}}:{data:{created:!reserved,call:{...call}} ,...(reserved=true,{})},from(table){let filters=[],patch;const q={select(){return q;},eq(k,v){filters.push(r=>r[k]===v);return q;},is(k,v){filters.push(r=>(r[k]??null)===v);return q;},in(k,v){filters.push(r=>v.includes(r[k]));return q;},limit(){return q;},update(p){patch=p;return q;},maybeSingle:async()=>{const r=tables[table]?.find(r=>filters.every(f=>f(r)));if(patch&&r)Object.assign(r,patch);return {data:r?{...r}:null};},then(resolve){const rows=(tables[table]||[]).filter(r=>filters.every(f=>f(r)));if(patch)rows.forEach(r=>Object.assign(r,patch));return Promise.resolve({data:rows.map(r=>({...r}))}).then(resolve);}};return q;}};
+ return {db,call,fn:createMobileCallback(db,base,webhooks.validateRequest)};
+}
+function signed(route,p={}){const url=base+route+'?call='+id,params={AccountSid:ac,CallSid:parent,From:'+18005550100',To:'+12025550102',...p};return new Request(url,{method:'POST',body:new URLSearchParams(params),headers:{'x-twilio-signature':webhooks.getExpectedTwilioSignature('token',url,params)}});}
+const accept=async f=>{await f.fn(signed('/answer'));return f.fn(signed('/accept',{Digits:'1',CustomerNumber:'+19005559999'}));};
+test('mobile rings first and only a signed press 1 dials the stored customer using the business number',async()=>{
+ const f=fixture();const prompt=await f.fn(signed('/answer'));const body=await prompt.text();assert.match(body,/<Gather/);assert.doesNotMatch(body,/<Dial/);
+ const r=await f.fn(signed('/accept',{Digits:'1',CustomerNumber:'+19005559999'}));const dial=await r.text();assert.match(dial,/callerId="\+18005550100"/);assert.match(dial,/>\+12025550101<\/Number>/);assert.doesNotMatch(dial,/19005559999|record=/);assert.equal(f.call.callback_phase,'dialing');
+ assert.doesNotMatch(await (await f.fn(signed('/accept',{Digits:'1'}))).text(),/<Dial/);
+});
+test('voicemail, timeout and decline cannot call the customer',async()=>{
+ for(const digits of ['', '2']){const f=fixture();await f.fn(signed('/answer'));assert.doesNotMatch(await(await f.fn(signed('/accept',{Digits:digits}))).text(),/<Dial/);assert.equal(f.call.status,'callback-canceled');}
+ const f=fixture();await f.fn(signed('/answer'));await f.fn(signed('/mobile-status',{CallStatus:'completed'}));assert.equal(f.call.status,'callback-canceled');
+});
+test('signatures, mobile identity and child ownership are required',async()=>{
+ const f=fixture();assert.equal((await f.fn(new Request(base+'/answer?call='+id,{method:'POST',body:new URLSearchParams({AccountSid:ac,CallSid:parent})}))).status,403);
+ assert.equal((await f.fn(signed('/answer',{To:'+12025550999'}))).status,403);
+ await accept(f);
+ assert.equal((await f.fn(signed('/customer-status',{CallSid:child,ParentCallSid:'CA'+'d'.repeat(32),To:f.call.to_number,CallStatus:'completed'}))).status,403);
+ assert.equal(f.call.callback_phase,'dialing');
+});
+test('customer outcome wins over parent completion and late progress callbacks',async()=>{
+ const f=fixture();await accept(f);
+ await f.fn(signed('/mobile-status',{CallStatus:'completed'}));assert.equal(f.call.callback_phase,'dialing');
+ const p={CallSid:child,ParentCallSid:parent,To:f.call.to_number,CallStatus:'no-answer',CallDuration:'0'};
+ await f.fn(signed('/customer-status',p));assert.equal(f.call.status,'no-answer');assert.equal(f.call.callback_phase,'finished');
+ await f.fn(signed('/customer-status',{...p,CallStatus:'ringing'}));assert.equal(f.call.status,'no-answer');
+});
+test('revoked membership and expired callbacks do not dial',async()=>{
+ for(const revoke of [f=>{f.db.tables.portal_users=[];},f=>{f.call.expires_at='2000-01-01';}]){const f=fixture();await f.fn(signed('/answer'));revoke(f);assert.doesNotMatch(await(await f.fn(signed('/accept',{Digits:'1'}))).text(),/<Dial/);assert.equal(f.call.status,'callback-canceled');}
+});
+test('one reserved request sends one mobile call and duplicates never send again',async()=>{
+ const f=fixture();let sent=0;
+ const request=async(url,options)=>{sent++;assert.equal(options.method,'POST');const p=new URLSearchParams(options.body);assert.equal(p.get('To'),f.call.callback_mobile_number);assert.equal(p.get('From'),f.call.from_number);assert.match(p.get('Url'),/client-mobile-callback\/answer/);return Response.json({sid:parent});};
+ await startMobileCallback(f.db,'https://example.test','client','actor','lead','source','request',request);
+ await startMobileCallback(f.db,'https://example.test','client','actor','lead','source','request',request);assert.equal(sent,1);
+});
+test('unknown provider result never retries a paid call; signed answer can recover it',async()=>{
+ const f=fixture();let sent=0;const request=async()=>{sent++;throw Error('timeout');};
+ assert.equal((await startMobileCallback(f.db,'https://example.test','client','actor','lead','source','request',request)).status,'callback-uncertain');
+ await startMobileCallback(f.db,'https://example.test','client','actor','lead','source','request',request);assert.equal(sent,1);
+ await f.fn(signed('/answer'));assert.equal(f.call.callback_phase,'waiting');
+});
+test('refresh obtains child result without inferring customer answer from parent completion',async()=>{
+ const f=fixture();await accept(f);
+ const request=async url=>Response.json(url.includes('ParentCallSid')?{calls:[{sid:child,account_sid:ac,parent_call_sid:parent,to:f.call.to_number,from:f.call.from_number,status:'no-answer',duration:'0'}]}:{sid:parent,account_sid:ac,to:f.call.callback_mobile_number,from:f.call.from_number,status:'completed'});
+ assert.equal((await refreshMobileCallbacks(f.db,'client','lead',request)).checked,1);assert.equal(f.call.status,'no-answer');
+});

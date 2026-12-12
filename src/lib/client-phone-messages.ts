@@ -2,6 +2,10 @@
 // Function answers (supabase/functions/client-phone/handler.ts). Pure, so
 // tests/client-phone-messages.test.mjs can check every code has words.
 export const phoneReasons: Record<string, string> = {
+  mobile_callback_not_ready: "Mobile callbacks are not set up for this business yet.",
+  no_callback_number: "This call has no usable customer number to call back.",
+  callback_in_progress: "A mobile callback is already in progress. Finish it, then refresh calls before starting another.",
+  call_not_found: "This call could not be found in this lead's history. Refresh calls and try again.",
   forbidden: "Your account cannot access this workspace.",
   voice_not_ready:
     "Browser calling isn't set up for this business line yet. Ask your Compass team, or call from your own phone.",

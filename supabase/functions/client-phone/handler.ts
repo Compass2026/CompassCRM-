@@ -6,6 +6,7 @@ import { ProviderError } from "../_shared/communications/provider.ts";
 import { voiceAdmin } from "./voice-admin.ts";
 import { voiceProvider, sid } from "./voice-provider.ts";
 import { refreshIncoming } from "./refresh-incoming.ts";
+import { startMobileCallback, refreshMobileCallbacks } from "./mobile-callback.ts";
 import { findSent, listingCovers } from "../crm-lite/handler.ts";
 const reply = (status: number, body: unknown) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -103,7 +104,7 @@ export function createClientPhone(
         one(
           "communication_numbers",
           { client_id: cid, is_primary: true, status: "active" },
-          "phone_number_e164",
+          "phone_number_e164,voice_enabled",
         ),
         recipient
           ? check(
@@ -126,12 +127,12 @@ export function createClientPhone(
         one(
           "client_voice_settings",
           { client_id: cid },
-          "enabled,application_sid",
+          "enabled,application_sid,mobile_callback_enabled,forward_number",
         ),
         check(
           db
             .from("client_voice_calls")
-            .select("id,direction,from_number,to_number,status,duration,created_at")
+            .select("id,direction,from_number,to_number,status,duration,created_at,callback_phase")
             .eq("client_id", cid)
             .eq("inquiry_id", i.id)
             .order("created_at", { ascending: false })
@@ -183,6 +184,8 @@ export function createClientPhone(
       can_send: !reason,
       reason,
       voice_ready: !!(voice?.enabled && voice.application_sid && number),
+      callback_ready: !!(voice?.enabled && voice.mobile_callback_enabled && E164.test(voice.forward_number || "") && number?.voice_enabled),
+      callback_mobile_last_four: voice?.forward_number?.slice(-4) || null,
     };
   }
   // ── Sending ──────────────────────────────────────────────────────────────
@@ -394,8 +397,14 @@ export function createClientPhone(
       }
       if (input.mode === "load") return reply(200, await snapshot(cid, i, uid));
       if (input.mode === "refresh_calls") {
-        const call_sync = await refreshIncoming(db, cid, i.id, request);
+        const [incoming, mobile] = await Promise.all([refreshIncoming(db, cid, i.id, request), refreshMobileCallbacks(db,cid,i.id,request)]);
+        const call_sync = {checked:incoming.checked+mobile.checked,unavailable:incoming.unavailable+mobile.unavailable};
         return reply(200, { ...(await snapshot(cid, i, uid)), call_sync });
+      }
+      if (input.mode === "mobile_callback") {
+        if (!uuid(input.source_call_id) || !uuid(input.request_id)) throw Error("invalid_request");
+        const callback = await startMobileCallback(db,base,cid,uid,i.id,input.source_call_id,input.request_id,request);
+        return reply(200,{...(await snapshot(cid,i,uid)),callback});
       }
       if (input.mode === "save_draft") {
         if (typeof input.body !== "string" || input.body.length > 1600)
@@ -481,6 +490,7 @@ export function createClientPhone(
       return reply(400, { error: "unknown_mode" });
     } catch (e) {
       const safe = [
+        "mobile_callback_not_ready", "no_callback_number", "callback_in_progress", "call_not_found",
         "invalid_settings", "provider_not_ready", "summaries_not_ready", "email_not_ready", "summary_operator_unavailable", "fallback_review_required", "recording_unavailable",
         "forbidden",
         "voice_not_ready",
