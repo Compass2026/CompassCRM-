@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Device, Call } from "@twilio/voice-sdk";
 import { phoneReasons as reasons } from "@/lib/client-phone-messages";
 import { afterSend, canPress, classifySend, newComposer, sendsOnKey, type Composer } from "@/lib/client-phone-composer";
-import { messageStatusLabel } from "@/lib/communications";
+import { formatPhone, messageStatusLabel } from "@/lib/communications";
 async function phoneRequest(
   clientId: string,
   mode: string,
@@ -34,6 +34,8 @@ type PhoneSnapshot = {
   calls: {
     id: string;
     direction: string;
+    from_number: string;
+    to_number: string;
     status: string;
     duration: number | null;
     created_at: string;
@@ -532,6 +534,10 @@ export function LeadCalls({
             key={c.id}
             className="rounded-lg border border-slate-100 p-3 text-xs"
           >
+            <CallNumber
+              number={c.direction === "inbound" ? c.from_number : c.to_number}
+              incoming={c.direction === "inbound"}
+            />
             <span>
               {c.direction === "inbound" ? "Incoming" : "Outgoing"} ·{" "}
               {c.status === "in-progress" ? "Connected (provider status)" : c.status.replaceAll("-", " ")}
@@ -550,6 +556,34 @@ export function LeadCalls({
         </p>
       )}
     </section>
+  );
+}
+
+function CallNumber({number, incoming}: {number?: string; incoming: boolean}) {
+  const [copyStatus, setCopyStatus] = useState("");
+  const valid = !!number && /^\+[1-9][0-9]{7,14}$/.test(number);
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="text-sm font-semibold text-slate-900">
+        {incoming ? "Caller: " : "Called: "}
+        {valid ? formatPhone(number) : "Number unavailable"}
+      </span>
+      {valid && (
+        <button type="button" className="text-xs font-semibold text-blue-700"
+          aria-label={`Copy ${formatPhone(number)}`}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(number);
+              setCopyStatus("Number copied");
+            } catch {
+              setCopyStatus("Could not copy. Select and copy the number above.");
+            }
+          }}>
+          Copy number
+        </button>
+      )}
+      <span role="status" aria-live="polite" className="text-xs text-slate-500">{copyStatus}</span>
+    </div>
   );
 }
 
