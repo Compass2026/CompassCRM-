@@ -42,5 +42,12 @@ verify signature rejection, original-number preservation, business caller ID,
 failure fallback, missed/canceled callbacks and terminal-state preservation.
 Use a live phone test to verify handset caller ID, audio and ringing separately.
 
+The lead's Refresh calls action rechecks up to five unfinished incoming calls
+with the client's scoped Twilio credentials. It uses the forwarded child leg,
+validates account, parent and forwarding destination, and preserves terminal
+callbacks that arrive during the refresh. Provider failure leaves saved history
+intact and displays a warning. The UI shows progress and a completion timestamp.
+Provider reads never disconnect calls or infer completion from elapsed time.
+
 Rollback: restore the exact previous number routing. Keep recorded calls and
 inquiries. Existing browser calling and text messages use their existing code.
