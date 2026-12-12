@@ -5,6 +5,7 @@ import { createTwilioProvider } from "../_shared/communications/twilio.ts";
 import { ProviderError } from "../_shared/communications/provider.ts";
 import { voiceAdmin } from "./voice-admin.ts";
 import { voiceProvider, sid } from "./voice-provider.ts";
+import { refreshIncoming } from "./refresh-incoming.ts";
 import { findSent, listingCovers } from "../crm-lite/handler.ts";
 const reply = (status: number, body: unknown) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -392,6 +393,10 @@ export function createClientPhone(
         return new Response(audio.body,{headers:{"Content-Type":"audio/mpeg","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
       }
       if (input.mode === "load") return reply(200, await snapshot(cid, i, uid));
+      if (input.mode === "refresh_calls") {
+        const call_sync = await refreshIncoming(db, cid, i.id, request);
+        return reply(200, { ...(await snapshot(cid, i, uid)), call_sync });
+      }
       if (input.mode === "save_draft") {
         if (typeof input.body !== "string" || input.body.length > 1600)
           throw Error("invalid_draft");

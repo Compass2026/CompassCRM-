@@ -454,27 +454,52 @@ export function LeadCalls({
   inquiryId: string;
 }) {
   const [calls, setCalls] = useState<PhoneSnapshot["calls"]>([]),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [refreshing, setRefreshing] = useState(false),
+    [refreshNotice, setRefreshNotice] = useState("");
+  const historyScope = useRef({clientId, inquiryId});
+  const refreshPending = useRef(false);
+  const historyRequest = useRef(0);
   useEffect(() => {
+    historyScope.current = {clientId, inquiryId};
+    const version = ++historyRequest.current;
     let live = true;
     phoneRequest(clientId, "load", { inquiry_id: inquiryId })
       .then((d) => {
-        if (live) setCalls(d.calls);
+        if (live && version === historyRequest.current) {
+          setCalls(d.calls);
+          setError("");
+          setRefreshNotice("");
+        }
       })
       .catch(() => {
-        if (live) setError("Call history could not be loaded.");
+        if (live && version === historyRequest.current) setError("Call history could not be loaded.");
       });
     return () => {
       live = false;
     };
   }, [clientId, inquiryId]);
   async function refresh() {
+    if (refreshPending.current) return;
+    refreshPending.current = true;
+    setRefreshing(true);
+    setRefreshNotice("");
+    setError("");
+    const scope = historyScope.current;
+    ++historyRequest.current;
     try {
-      const d = await phoneRequest(clientId, "load", { inquiry_id: inquiryId });
+      const d = await phoneRequest(clientId, "refresh_calls", { inquiry_id: inquiryId });
+      if (scope !== historyScope.current) return;
       setCalls(d.calls);
       setError("");
+      setRefreshNotice(d.call_sync?.unavailable
+        ? "Saved history refreshed. Some live call statuses could not be checked. Try again shortly."
+        : `Updated at ${new Date().toLocaleTimeString()}. ${d.call_sync?.checked ? "Phone provider checked." : "Call history is up to date."}`);
     } catch {
-      setError("Call history could not be loaded.");
+      if (scope === historyScope.current) setError("Call history could not be refreshed. Please try again.");
+    } finally {
+      refreshPending.current = false;
+      setRefreshing(false);
     }
   }
   return (
@@ -487,11 +512,15 @@ export function LeadCalls({
         <button
           type="button"
           onClick={refresh}
-          className="text-xs font-semibold text-blue-700"
+          disabled={refreshing}
+          className="text-xs font-semibold text-blue-700 disabled:opacity-50"
         >
-          Refresh calls
+          {refreshing ? "Refreshing…" : "Refresh calls"}
         </button>
       </div>
+      <p role="status" aria-live="polite" className="mt-2 text-xs text-slate-500">
+        {refreshing ? "Checking call history and the phone provider…" : refreshNotice}
+      </p>
       {!calls.length && !error && (
         <p className="mt-2 text-xs text-slate-500">
           No calls recorded through this workspace yet.
@@ -505,10 +534,10 @@ export function LeadCalls({
           >
             <span>
               {c.direction === "inbound" ? "Incoming" : "Outgoing"} ·{" "}
-              {c.status.replaceAll("-", " ")}
+              {c.status === "in-progress" ? "Connected (provider status)" : c.status.replaceAll("-", " ")}
               {c.duration != null ? ` · ${c.duration}s` : ""}
             </span>
-            <span className="text-slate-500">
+            <span className="mt-1 block text-slate-500">
               {new Date(c.created_at).toLocaleString()}
             </span>
             {c.recordings?.map(r=><CallRecording key={r.id} recording={r} clientId={clientId} inquiryId={inquiryId}/>)}
