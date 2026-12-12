@@ -36,6 +36,7 @@ type PhoneSnapshot = {
     direction: string;
     from_number: string;
     to_number: string;
+    callback_phase?: string | null;
     status: string;
     duration: number | null;
     created_at: string;
@@ -46,6 +47,8 @@ type PhoneSnapshot = {
   can_send: boolean;
   reason: string | null;
   voice_ready: boolean;
+  callback_ready?: boolean;
+  callback_mobile_last_four?: string | null;
 };
 // The lead's text thread and composer, like any messaging app: type, press
 // Send (or Enter; Shift+Enter is a new line). The press saves the text and
@@ -458,10 +461,15 @@ export function LeadCalls({
   const [calls, setCalls] = useState<PhoneSnapshot["calls"]>([]),
     [error, setError] = useState(""),
     [refreshing, setRefreshing] = useState(false),
-    [refreshNotice, setRefreshNotice] = useState("");
+    [refreshNotice, setRefreshNotice] = useState(""),
+    [callbackConfig, setCallbackConfig] = useState<PhoneSnapshot | null>(null),
+    [callbackStarting, setCallbackStarting] = useState<string | null>(null),
+    [callbackNotice, setCallbackNotice] = useState("");
   const historyScope = useRef({clientId, inquiryId});
   const refreshPending = useRef(false);
   const historyRequest = useRef(0);
+  const callbackPending = useRef(false);
+  const callbackRequest = useRef<{source: string; id: string} | null>(null);
   useEffect(() => {
     historyScope.current = {clientId, inquiryId};
     const version = ++historyRequest.current;
@@ -470,6 +478,8 @@ export function LeadCalls({
       .then((d) => {
         if (live && version === historyRequest.current) {
           setCalls(d.calls);
+          setCallbackConfig(d);
+          setCallbackNotice("");
           setError("");
           setRefreshNotice("");
         }
@@ -482,7 +492,7 @@ export function LeadCalls({
     };
   }, [clientId, inquiryId]);
   async function refresh() {
-    if (refreshPending.current) return;
+    if (refreshPending.current || callbackPending.current) return;
     refreshPending.current = true;
     setRefreshing(true);
     setRefreshNotice("");
@@ -493,6 +503,7 @@ export function LeadCalls({
       const d = await phoneRequest(clientId, "refresh_calls", { inquiry_id: inquiryId });
       if (scope !== historyScope.current) return;
       setCalls(d.calls);
+      setCallbackConfig(d);
       setError("");
       setRefreshNotice(d.call_sync?.unavailable
         ? "Saved history refreshed. Some live call statuses could not be checked. Try again shortly."
@@ -504,6 +515,39 @@ export function LeadCalls({
       setRefreshing(false);
     }
   }
+  async function callBack(source: string) {
+    if (callbackPending.current || refreshPending.current) return;
+    callbackPending.current = true;
+    setCallbackStarting(source);
+    setCallbackNotice("");
+    setError("");
+    const scope = historyScope.current;
+    ++historyRequest.current;
+    if (callbackRequest.current?.source !== source) callbackRequest.current = {source, id: crypto.randomUUID()};
+    try {
+      const d = await phoneRequest(clientId, "mobile_callback", {
+        inquiry_id: inquiryId, source_call_id: source, request_id: callbackRequest.current.id,
+      });
+      if (scope !== historyScope.current) return;
+      setCalls(d.calls);
+      setCallbackConfig(d);
+      if (d.callback.status === "callback-uncertain") {
+        setCallbackNotice("The call request is not confirmed yet. Check your mobile and refresh calls. Retrying this request will not place a second call.");
+      } else {
+        callbackRequest.current = null;
+        setCallbackNotice(d.callback.status === "failed"
+          ? "The call could not be placed. Please try again shortly."
+          : d.callback.duplicate ? "This callback request was already received. Check the call log for its status."
+          : `Calling the business mobile ending ${d.callback_mobile_last_four}. Answer and press 1 to connect to the customer.`);
+      }
+    } catch (e) {
+      if (scope === historyScope.current) setError(e instanceof Error ? e.message : "Callback could not be started. Check your mobile before retrying.");
+    } finally {
+      callbackPending.current = false;
+      setCallbackStarting(null);
+    }
+  }
+  const callbackActive = calls.some(c => c.callback_phase && c.callback_phase !== "finished");
   return (
     <section
       className="mt-5 rounded-xl border border-slate-200 p-4"
@@ -514,7 +558,7 @@ export function LeadCalls({
         <button
           type="button"
           onClick={refresh}
-          disabled={refreshing}
+          disabled={refreshing || !!callbackStarting}
           className="text-xs font-semibold text-blue-700 disabled:opacity-50"
         >
           {refreshing ? "Refreshing…" : "Refresh calls"}
@@ -523,6 +567,13 @@ export function LeadCalls({
       <p role="status" aria-live="polite" className="mt-2 text-xs text-slate-500">
         {refreshing ? "Checking call history and the phone provider…" : refreshNotice}
       </p>
+      {callbackConfig?.callback_ready && (
+        <p className="mt-2 text-xs text-slate-600">
+          Call back rings the business mobile ending {callbackConfig.callback_mobile_last_four} first.
+          Answer and press 1. The customer sees {formatPhone(callbackConfig.number)}.
+        </p>
+      )}
+      {callbackNotice && <p role="status" className="mt-2 text-sm text-blue-800">{callbackNotice}</p>}
       {!calls.length && !error && (
         <p className="mt-2 text-xs text-slate-500">
           No calls recorded through this workspace yet.
@@ -538,6 +589,14 @@ export function LeadCalls({
               number={c.direction === "inbound" ? c.from_number : c.to_number}
               incoming={c.direction === "inbound"}
             />
+            {callbackConfig?.callback_ready && /^\+[1-9][0-9]{7,14}$/.test(c.direction === "inbound" ? c.from_number : c.to_number) && (
+              <button type="button" onClick={() => callBack(c.id)}
+                disabled={!!callbackStarting || refreshing || callbackActive}
+                aria-label={`Call back ${formatPhone(c.direction === "inbound" ? c.from_number : c.to_number)} using business number`}
+                className="mb-2 block rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                {callbackStarting === c.id ? "Starting callback…" : "Call back"}
+              </button>
+            )}
             <span>
               {c.direction === "inbound" ? "Incoming" : "Outgoing"} ·{" "}
               {c.status === "in-progress" ? "Connected (provider status)" : c.status.replaceAll("-", " ")}
