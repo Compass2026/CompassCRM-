@@ -309,7 +309,13 @@ where mc.status = 'open' and t.status <> 'done' and c.status = 'active'
 order by mc.period, c.name;
 ```
 
-- **Weekly blog post** — an open `blog_post` task (created and fired on
+- **Weekly blog post**: For Ginger Huff Interiors and all BHG programs,
+  use only `scripts/weekly-blog-pilot.sql` and the writing pass in
+  `docs/weekly-blog-pilot.md`. Read both before selection. Run the pilot
+  selector on weekly fires and daily sweeps within the existing client
+  limit. Work every eligible blog task for that client serially, then
+  continue any eligible weekly social work. Keep each brand site separate.
+  The following selector is for other clients only (created and fired on
   Wednesdays; one per active client per week while the agreement's
   `blog_posts` allocation has room):
 
@@ -319,6 +325,8 @@ from tasks t
 join clients c on c.id = t.client_id
 left join sites s on s.client_id = c.id
 where t.key = 'blog_post' and t.status <> 'done' and c.status in ('active', 'launching')
+  and lower(regexp_replace(split_part(coalesce(c.website_url,''),'/',3),'^www\.','','i'))
+      not in ('gingerhuffinteriors.com','bhgsafety.com')
   -- a draft already written (in review, rejected, …) waits for a person
   and not exists (select 1 from content_drafts d where d.source_task_id = t.id and d.status <> 'requested')
 order by t.due_date, c.name;
@@ -375,7 +383,7 @@ Order within a client: Foundation → Website → SEO → Reporting → Website
 updates → Blog post → Weekly social slot → Authority draft request → Content
 draft request. A payload naming "Website updates", "Weekly blog post",
 "Weekly drafts", "Authority draft request" or "Content draft request" points
-at those units. A `Weekly drafts` fire may carry several social slot tasks
+at those units. A `Weekly drafts` fire may carry several pilot blog tasks and social slot tasks
 for the client: work them all in that run, one after another.
 
 Runs are started by the CRM (`worker_fires` records why — a client created, a
@@ -1902,6 +1910,9 @@ website rebuild." So:
 
 ### Weekly blog post (PB7, weekly — the `blog_post` task)
 
+For the two pilot clients, apply `docs/weekly-blog-pilot.md` per eligible
+task. The single-post limit below applies only to the legacy selection.
+
 One post per client per week, within the agreement's `blog_posts`
 allocation: `create_weekly_blog_tasks()` (0062) opens the task only while
 the month has room and logs every skip in `automation_entitlement_log`, so
@@ -1950,7 +1961,7 @@ the brand voice (`get_brand_profile`), sourced facts only.
    to the site is a person's step after approval (Copy / Download Markdown
    on the draft page).
 
-One post, then stop. The next task arrives next Wednesday.
+Pilot: continue with the next eligible task. Otherwise stop after one post.
 
 ### Weekly social slot (PB7, weekly — the `social_slot:<plan item>` task)
 
