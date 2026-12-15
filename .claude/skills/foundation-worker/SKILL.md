@@ -1910,6 +1910,10 @@ website rebuild." So:
 
 ### Weekly blog post (PB7, weekly — the `blog_post` task)
 
+Apply the editorial standard in `docs/weekly-blog-pilot.md` to weekly
+blogs for every client before submission. Revise weak copy in the same
+brief, check it again and report remaining issues for editorial review.
+
 For the two pilot clients, apply `docs/weekly-blog-pilot.md` per eligible
 task. The single-post limit below applies only to the legacy selection.
 
@@ -1964,6 +1968,10 @@ the brand voice (`get_brand_profile`), sourced facts only.
 Pilot: continue with the next eligible task. Otherwise stop after one post.
 
 ### Weekly social slot (PB7, weekly — the `social_slot:<plan item>` task)
+
+Apply the editorial standard in `docs/weekly-blog-pilot.md` to each
+Facebook and Business Profile draft before submission. Respect the
+channel rules, existing retry limits and all review requirements.
 
 The delivery standard plans each site's Facebook and Business Profile posts
 (weekly 5 + 5 under the current standard; the monthly 8 + 8 is superseded). Every Wednesday `create_weekly_blog_tasks()` queues one task per
