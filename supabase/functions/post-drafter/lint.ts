@@ -82,7 +82,7 @@ export function lintDraft(brief: Brief, draft: ModelDraft, opts: LintOptions = {
     }
   }
   const len = copy.trim().length;
-  if (len > 0 && len < rules.min_chars) add("too_short", `Write at least ${rules.min_chars} characters (this is ${len}).`);
+  if (len > 0 && len < rules.min_chars) warn("too_short", `Below the ${rules.min_chars}-character guideline (${len}). Keep it concise if the message is complete.`);
   if (len > rules.max_chars) add("too_long", `Keep it to ${rules.max_chars} characters (this is ${len}).`);
   if (len >= rules.min_chars && len <= rules.max_chars && (len < rules.preferred_min_chars || len > rules.preferred_max_chars)) {
     warnings.push({ code: "length_outside_preferred", message: `Aim for ${rules.preferred_min_chars}–${rules.preferred_max_chars} characters (this is ${len}).` });

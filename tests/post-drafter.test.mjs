@@ -238,9 +238,13 @@ test("refused: superlatives, stray numbers and words the brand avoids", () => {
 });
 
 // ── Sept 25 decisions ────────────────────────────────────────────────────────
-test("GBP length: 300 minimum, 450–700 preferred (a warning), 900 normal maximum, 1500 channel maximum", () => {
+test("GBP length: 300 advisory, 450–700 preferred (a warning), 900 normal maximum, 1500 channel maximum", () => {
   const r = okBrief().channel_rules;
   assert.deepEqual([r.min_chars, r.preferred_min_chars, r.preferred_max_chars, r.max_chars, r.hard_max_chars], [300, 450, 700, 900, 1500]);
+  const concise = lint("Ask us about your roof in Wentzville.");
+  assert.equal(concise.ok, true);
+  assert.ok(concise.warnings.some((w) => w.code === "too_short"));
+  assert.ok(lint("Check our roof. ".repeat(60)).problems.some((p) => p.code === "too_long"));
   const short = lint(GOOD); // ~400 characters: allowed, but outside the preferred range
   assert.equal(short.ok, true);
   assert.ok(short.warnings.some((w) => w.code === "length_outside_preferred"));
