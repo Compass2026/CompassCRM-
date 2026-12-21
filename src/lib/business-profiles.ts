@@ -10,7 +10,21 @@ export const BUSINESS_PROFILES = [
   { key: "chatgpt_business", name: "ChatGPT Business Profile", setup: "https://openai.com/business/businesses-in-chatgpt/", hosts: ["openai.com", "chatgpt.com"] },
 ] as const;
 
-export type BusinessProfile = (typeof BUSINESS_PROFILES)[number];
+export const INDUSTRY_PROFILES = [
+  { key: "owens_corning", name: "Owens Corning Contractor Directory", setup: "https://www.owenscorning.com/en-us/roofing/contractors/", hosts: ["owenscorning.com"] },
+  { key: "houzz", name: "Houzz", setup: "https://www.houzz.com/professionals", hosts: ["houzz.com"] },
+  { key: "tesla_installers", name: "Tesla Certified Installer Directory", setup: "https://www.tesla.com/support/energy/how-to-find-certified-installer", hosts: ["tesla.com"] },
+  { key: "linkedin_company", name: "LinkedIn Company Page", setup: "https://business.linkedin.com/advertise/linkedin-pages", hosts: ["linkedin.com"] },
+] as const;
+
+export const PROFILE_CATALOG = [...BUSINESS_PROFILES, ...INDUSTRY_PROFILES] as const;
+export type BusinessProfile = (typeof PROFILE_CATALOG)[number];
+
+// An optional profile belongs in a client's view only after it has been assigned.
+export function assignedIndustryProfiles(records: Pick<BusinessProfileAccess, "provider">[]) {
+  const assigned = new Set(records.map((record) => record.provider));
+  return INDUSTRY_PROFILES.filter((provider) => assigned.has(provider.key));
+}
 export const PROFILE_ACCESS = {
   unchecked: "Not checked",
   verified: "Access verified",

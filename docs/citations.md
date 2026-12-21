@@ -519,3 +519,12 @@ do not enter passwords, one-time links or access tokens.
 No platform calls, claims, credential storage, client notifications, or
 publishing are done here. Apply the additive profile migration before enabling
 the code against a database; until then the section reports access as unavailable.
+
+### Industry Profiles
+
+Assigned industry profiles appear beneath the core nine on the same client's
+tab. They use the same access evidence and link fields, without affecting
+the core count. The initial assignments are Owens Corning for Lucas,
+Houzz for Ginger Huff and Show Me Design, Tesla's installer directory for
+Logic Solar, and LinkedIn for BHG. An official lookup page is not a verified
+listing. No platform accounts are created or changed by this feature.
