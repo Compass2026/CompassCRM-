@@ -22,7 +22,7 @@ test("team access, accurate status provenance, and client isolation in the Busin
       insert into public.clients values ('${client}'), ('${other}');
       insert into auth.users values ('${actor}');
     `);
-    await db.exec(readFileSync("supabase/migrations/20261221001000_client_business_profiles.sql", "utf8"));
+    await db.exec(readFileSync("supabase/migrations/20261221001211_client_business_profiles.sql", "utf8"));
     await db.exec("set role anon");
     await assert.rejects(db.exec("select * from public.client_business_profiles"), { code: "42501" });
     await db.exec("reset role; set role authenticated");
