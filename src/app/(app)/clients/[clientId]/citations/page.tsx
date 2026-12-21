@@ -9,6 +9,8 @@ import { fetchAll } from "@/lib/fetch-all";
 import { PhaseNote, SummaryCards } from "@/components/citations/citation-bits";
 import { DirectoryForm, NewLocationForm } from "@/components/citations/citation-forms";
 
+import { BusinessProfiles } from "@/components/citations/business-profiles";
+
 export const dynamic = "force-dynamic";
 
 export default async function ClientCitationsPage({ params }: { params: Promise<{ clientId: string }> }) {
@@ -16,13 +18,14 @@ export default async function ClientCitationsPage({ params }: { params: Promise<
   const { clientId } = await params;
   if (!isUuid(clientId)) notFound();
   const db = await createClient();
-  const [{ listings, error }, tasksQ, locsQ, trackingQ, brandsQ, importsQ] = await Promise.all([
+  const [{ listings, error }, tasksQ, locsQ, trackingQ, brandsQ, importsQ, profilesQ] = await Promise.all([
     loadListings(db, { clientId }), loadOpenTasks(db, { clientId }),
     fetchAll<CitationLocation>((from, to) => db.from("citation_locations").select("*", { count: "exact" }).eq("client_id", clientId).order("status").order("label").order("id").range(from, to)),
     db.from("locations").select("id, name").eq("client_id", clientId).order("sort_order"),
     db.from("client_brand_workspaces").select("id, name").eq("client_id", clientId).order("name"),
     db.from("citation_imports").select("id, client_id, file_name, file_sha256, provider, mapping, rows_total, added, updated, skipped, rejected, held, created_at, created_by")
       .eq("client_id", clientId).order("created_at", { ascending: false }).limit(10),
+    db.from("client_business_profiles").select("*").eq("client_id", clientId),
   ]);
   // Counts are shown only when every list was read completely.
   const failure = error ?? tasksQ.error ?? locsQ.error ?? (importsQ.error ? "Recent imports could not be read. Refresh to retry." : null);
@@ -40,6 +43,7 @@ export default async function ClientCitationsPage({ params }: { params: Promise<
         <a className="rounded-full bg-blue-50 px-3 py-2 font-medium text-blue-800" href={`${base}/export?variant=internal`}>Export (internal)</a>
       </div>
     </div>
+    <BusinessProfiles clientId={clientId} records={profilesQ.data ?? []} listings={listings} error={Boolean(profilesQ.error)} listingsError={Boolean(error)} />
     <PhaseNote />
     {failure && <p role="alert" className="callout" data-incomplete>{failure} Counts are hidden until every record can be read.</p>}
     {!failure && <SummaryCards s={summarize(listings, tasks.length)} />}
