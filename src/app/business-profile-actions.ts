@@ -5,14 +5,14 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentTeamMember } from "@/lib/team";
 import { citationsEnabled } from "@/lib/citations-flag";
 import { isUuid } from "@/lib/tasks";
-import { BUSINESS_PROFILES, PROFILE_ACCESS, profileUrl, type ProfileAccess } from "@/lib/business-profiles";
+import { PROFILE_CATALOG, PROFILE_ACCESS, profileUrl, type ProfileAccess } from "@/lib/business-profiles";
 
 export type BusinessProfileFormState = { message?: string; success?: boolean };
 
 export async function saveBusinessProfile(
   clientId: string, providerKey: string, _state: BusinessProfileFormState, form: FormData,
 ): Promise<BusinessProfileFormState> {
-  const provider = BUSINESS_PROFILES.find((item) => item.key === providerKey);
+  const provider = PROFILE_CATALOG.find((item) => item.key === providerKey);
   if (!citationsEnabled() || !isUuid(clientId) || !provider) return { message: "Business profile unavailable." };
   const db = await createClient();
   if (!(await getCurrentTeamMember(db))) return { message: "Only Compass team members can make changes here." };

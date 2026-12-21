@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BUSINESS_PROFILES, accessSummary, profileUrl } from "../src/lib/business-profiles.ts";
+import { BUSINESS_PROFILES, INDUSTRY_PROFILES, accessSummary, assignedIndustryProfiles, profileUrl } from "../src/lib/business-profiles.ts";
 
 test("the nine directories start unchecked, and exclusions do not inflate access", () => {
   assert.equal(new Set(BUSINESS_PROFILES.map((provider) => provider.key)).size, 9);
@@ -23,4 +23,13 @@ test("profile URLs stay on the intended publisher and reject credentials", () =>
     "https://maps.apple.com:8080/", "https://maps.apple.com/?access_token=secret",
     "https://maps.apple.com/#session=secret", "https://maps.apple.com/\\evil.example/",
   ]) assert.equal(profileUrl(url, apple), null, url);
+});
+
+
+test("industry rows are optional and do not count towards the nine core profiles", () => {
+  for (const provider of INDUSTRY_PROFILES) assert.ok(profileUrl(provider.setup, provider));
+  assert.deepEqual(assignedIndustryProfiles([]), []);
+  const rows = [{ provider: "houzz", access_status: "verified" }, { provider: "yelp", access_status: "no_access" }];
+  assert.deepEqual(assignedIndustryProfiles(rows).map((p) => p.key), ["houzz"]);
+  assert.deepEqual(accessSummary(rows), { verified: 0, applicable: 9, unchecked: 8 });
 });

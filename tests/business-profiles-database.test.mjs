@@ -52,3 +52,44 @@ test("team access, accurate status provenance, and client isolation in the Busin
     await db.close();
   }
 });
+
+test("industry migration assigns exactly the requested client slots and preserves existing rows", async () => {
+  const { readdirSync } = await import("node:fs");
+  const db = new PGlite();
+  const fixtureIds = [
+    "102d3b20-2795-44ae-bd64-d1e43916291c",
+    "db9009c2-a04b-4e93-843f-e20c49263b5b",
+    "d94cfde2-0751-4002-a149-c83b4c6c956d",
+    "70211d71-d9f4-46ab-abe2-ef39c41591fb",
+    "3eaa3389-2a33-4004-837c-8aef90404410",
+    "00000000-0000-4000-8000-000000000001",
+  ];
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role;
+      create schema auth;
+      create table auth.users (id uuid primary key);
+      create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+      create function public.is_team() returns boolean language sql stable as $$ select true $$;
+      create table public.clients (id uuid primary key);
+    `);
+    for (const id of fixtureIds) await db.query("insert into public.clients values ($1)", [id]);
+    await db.exec(readFileSync("supabase/migrations/20261221001211_client_business_profiles.sql", "utf8"));
+    await db.query("insert into public.client_business_profiles (client_id,provider,scope_note) values ($1,'bbb','Existing note')", [fixtureIds[0]]);
+    const migration = readdirSync("supabase/migrations").find((file) => file.endsWith("_industry_business_profiles.sql"));
+    assert.ok(migration);
+    await db.exec(readFileSync(`supabase/migrations/${migration}`, "utf8"));
+    const rows = (await db.query("select client_id,provider,access_status,profile_url,scope_note from public.client_business_profiles")).rows;
+    assert.deepEqual(rows.filter((r) => r.provider !== "bbb").map((r) => [r.client_id,r.provider]).sort(), [
+      [fixtureIds[0],"owens_corning"], [fixtureIds[1],"houzz"], [fixtureIds[2],"houzz"],
+      [fixtureIds[3],"tesla_installers"], [fixtureIds[4],"linkedin_company"],
+    ].sort());
+    assert.equal(rows.find((r) => r.provider === "bbb").scope_note, "Existing note");
+    assert.equal(rows.filter((r) => r.profile_url).length,2);
+    assert.ok(rows.every((r) => r.access_status === "unchecked"));
+    assert.equal(rows.filter((r) => r.client_id === fixtureIds[5]).length,0);
+    await assert.rejects(db.query("insert into public.client_business_profiles (client_id,provider) values ($1,'made_up')", [fixtureIds[5]]), { code: "23514" });
+  } finally {
+    await db.close();
+  }
+});
