@@ -113,3 +113,28 @@ test("a pending change is named for the reviewer, and a stale one says it will b
   const d = decisionsFor(item({ stage: "needs_preparation", pending_changes: [c] }));
   assert.deepEqual([d.approveAndSchedule, d.approveOnly, d.reject], [false, false, true]);
 });
+
+test("a backlog cannot move future slots or reuse an occupied date after 60 days", () => {
+  const backlog = Array.from({ length: 85 }, (_, n) =>
+    item({ id: "past-" + n, planned_date: "2026-10-01", destination_key: "facebook:1" }));
+  const dates = ["2027-01-04", "2027-01-05", "2027-01-06"];
+  const future = dates.map(day => item({ id: day, planned_date: day, destination_key: "facebook:1" }));
+  const p = proposeTimes([...backlog, ...future], "2026-12-20");
+  for (const day of dates) assert.equal(centralDay(p.get(day)), day);
+  const days = [...p.values()].map(centralDay);
+  assert.equal(new Set(days).size, 88);
+  assert.ok(days.every(day => ![0, 6].includes(new Date(day).getUTCDay())));
+});
+
+test("a scheduled conflict and a weekend roll past another post's open slot", () => {
+  const one = (id, day, extra = {}) => item({ id, planned_date: day, destination_key: "dest", ...extra });
+  const p = proposeTimes([
+    one("sent", "2027-01-08", { stage: "scheduled", scheduled_at: "2027-01-08T16:00:00Z" }),
+    one("collision", "2027-01-08"), one("weekend", "2027-01-09"),
+    one("planned", "2027-01-11"), one("duplicate", "2027-01-11", { submitted_at: "2026-12-10T00:00:00Z" }),
+  ], "2027-01-07");
+  assert.equal(centralDay(p.get("planned")), "2027-01-11");
+  assert.equal(centralDay(p.get("collision")), "2027-01-12");
+  assert.equal(centralDay(p.get("weekend")), "2027-01-13");
+  assert.equal(centralDay(p.get("duplicate")), "2027-01-14");
+});
