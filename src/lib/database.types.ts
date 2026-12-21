@@ -1,3 +1,4 @@
+import type { BusinessProfileAccess } from "./business-profiles";
 import type { GrowthRanking } from "./growth-rankings";
 import type { RolloutReview, RolloutWrite } from "./agency-rollout";
 import type { BacklinkOpportunity, BacklinkCheck, PortalBacklink } from "./backlinks";
@@ -21,6 +22,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      client_business_profiles: {
+        Row: BusinessProfileAccess
+        Insert: Omit<BusinessProfileAccess, "checked_at" | "checked_by" | "updated_at">
+        Update: Partial<Omit<BusinessProfileAccess, "client_id" | "provider" | "checked_at" | "checked_by" | "updated_at">>
+        Relationships: []
+      }
       client_onboarding_items: {
         Row: Omit<OnboardingRow, "section" | "scope" | "title" | "guidance" | "depends_on" | "evidence_source" | "citation_directory_key" | "pipeline_task_key" | "sort_order" | "standard_version" | "item_active" | "scope_label" | "location_hide_address" | "pipeline_task_id" | "pipeline_task_status" | "pipeline_task_title" | "signal" | "location_status" | "client_service_scope"> & { created_at: string; updated_by: string | null }
         Insert: { client_id: string; item_key: string; site_id?: string | null; location_id?: string | null }
