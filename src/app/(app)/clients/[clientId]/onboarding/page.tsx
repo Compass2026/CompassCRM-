@@ -1,3 +1,4 @@
+import { AuthorityServicePackage } from "@/components/authority-service-package";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -48,6 +49,7 @@ export default async function OnboardingPage({ params }: { params: Promise<{ cli
         <p className="text-sm text-muted-foreground">Standard v1.0. One checklist per client, site and business location; each item links to the pipeline task, listing or import that backs it.</p></div>
       <EnrollButton clientId={clientId} label={sum.enrolled ? "Add missing items" : "Start the checklist"} />
     </div>
+    <AuthorityServicePackage clientId={clientId} />
     {mapOnly && <p className="callout" data-onboarding-excluded>Map-tracking-only client: new clients of this kind are not enrolled automatically, and the Control Center lists full-service clients only. Starting the checklist here is a deliberate full-service step.</p>}
     {error && <p role="alert" className="callout">The checklist could not be read. Refresh to retry.</p>}
 

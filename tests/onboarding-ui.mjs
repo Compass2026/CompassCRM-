@@ -203,8 +203,18 @@ try {
   assert.deepEqual(await page.locator("[data-outstanding]").evaluateAll((els) => els.map((e) => e.getAttribute("data-outstanding"))), ["gap"], "no location decided yet");
   ok("New client: enrolled on creation with its site's rows; the missing location is a gap");
 
+  assert.equal(await item(page, "authority_package").count(), 1);
+  const packageCard = page.locator('[data-authority-package="authority_weekly_v1"]');
+  assert.match(await packageCard.innerText(), /Review required/);
+  assert.match(await packageCard.innerText(), /3 Facebook stills, 2 Facebook Reels, 5 Google Business Profile posts and 3 blogs/);
+  await page.goto(`${base}/clients/${created}/plan`, { waitUntil: "networkidle" });
+  assert.match(await packageCard.innerText(), /1 webpage refresh per month/);
+  assert.equal(sql(`select count(*) from plans where client_id = '${created}'`), "0");
+  ok("New full-service client has one operational package on both pages and no billing agreement");
+
   // ── Exclusion and phone width ────────────────────────────────────────
   await page.goto(`${base}/clients/${W}/onboarding`, { waitUntil: "networkidle" });
+  assert.equal(await packageCard.count(), 0);
   assert.match(await page.locator("[data-onboarding-excluded]").innerText(), /Map-tracking-only client/);
   assert.equal(await page.getByRole("button", { name: "Start the checklist" }).count(), 1);
   const phone = await (await contextFor(browser, TEAM, { width: 390, height: 844 })).newPage();

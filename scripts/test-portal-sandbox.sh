@@ -350,6 +350,7 @@ psql_as postgres -d sandbox -f "$ROOT/supabase/tests/sandbox/citations.test.sql"
 # tasks relabelled only while open (replay hooks), future templates,
 # idempotent enrollment, client / site / location isolation, evidence and
 # sign-off rules, the Citation Tracker gate, team-only access (rolled back).
+psql_as postgres -d sandbox -f "$ROOT/supabase/tests/sandbox/authority_service_packages.test.sql"
 psql_as postgres -d sandbox -f "$ROOT/supabase/tests/sandbox/client_onboarding.test.sql"
 # 20261029200000: site-program readiness (Gate B / Gate C), read-only: the
 # place matcher and its seed, per-site gates, text-only places, client-wide

@@ -22,6 +22,24 @@ export type Database = {
   }
   public: {
     Tables: {
+      client_authority_packages: {
+        Row: {
+          client_id: string
+          package_key: "authority_weekly_v1"
+          source: "owner_directive" | "onboarding"
+          source_ref: string
+          assigned_at: string
+          paused_at: string | null
+          facebook_stills: number
+          facebook_reels: number
+          gbp_stills: number
+          blogs: number
+          monthly_refreshes: number
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       client_business_profiles: {
         Row: BusinessProfileAccess
         Insert: Omit<BusinessProfileAccess, "checked_at" | "checked_by" | "updated_at">
