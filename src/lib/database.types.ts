@@ -22,9 +22,30 @@ export type Database = {
   }
   public: {
     Tables: {
+      authority_standards: {
+        Row: { code: string; delivery_id: string; stills: number; reels: number; google: number; blogs: number; refreshes: number }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+      authority_package_history: {
+        Row: { id: number; client_id: string; actor: string; happened_at: string; action: string; reason: string; before_state: Json; after_state: Json }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+      authority_program_checks: {
+        Row: { id: string; client_id: string; brand_id: string | null; channel: string; account_id: string | null; verified_by: string; verified_at: string; pin: string; paused: boolean }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       client_authority_packages: {
         Row: {
           client_id: string
+          standard_code: string
+          stopped_at: string | null
+          resume_week: string | null
           package_key: "authority_weekly_v1"
           source: "owner_directive" | "onboarding"
           source_ref: string
@@ -13260,6 +13281,8 @@ export type Database = {
     }
     Functions: {
       authority_calendar: { Args: { p_client: string; p_from: string }; Returns: Json }
+      authority_admin: { Args: { cid: string; op: string; reason: string; args: Json }; Returns: number }
+      authority_review_extra: { Args: { kind: string; item: string; expected?: string; rubric?: Json; note?: string }; Returns: Json }
       authority_batch: { Args: { p_client: string; p_action: string; p_items: Json }; Returns: number }
       portal_has_reporting_access: { Args: Record<PropertyKey, never>; Returns: boolean }
       enroll_client_onboarding: {

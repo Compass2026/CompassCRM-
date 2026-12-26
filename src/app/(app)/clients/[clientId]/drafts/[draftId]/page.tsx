@@ -1,3 +1,4 @@
+import { AuthorityExtraReview } from "@/components/authority-extra-review";
 import { blogClient } from "@/lib/blog-publications";
 import { BlogPublicationControls } from "@/components/drafts/blog-publication-controls";
 import Link from "next/link";
@@ -295,6 +296,7 @@ export default async function DraftPage({ params }: { params: Promise<{ clientId
 
       <section className="surface space-y-4 p-4" data-draft-review>
         <h3 className="text-sm font-semibold">Review</h3>
+        {actions.includes("approve") && <AuthorityExtraReview kind="document" item={draftId} />}
         <DraftSteps clientId={clientId} draftId={draftId} status={d.status} version={d.version} actions={actions} />
         {actions.includes("approve") && <ReviewDraftForms clientId={clientId} draftId={draftId} version={d.version} ready={notReady.length === 0} />}
         {actions.includes("regenerate") && <RegenerateForm clientId={clientId} draftId={draftId} />}

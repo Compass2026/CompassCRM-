@@ -29,6 +29,7 @@ insert into clients (id, name, status) values
   ('00000000-0000-4000-d500-00000000000a', 'DS Multi', 'active'),
   ('00000000-0000-4000-d500-00000000000b', 'DS Single', 'launching'),
   ('00000000-0000-4000-d500-00000000000c', 'DS Legacy', 'active');
+insert into client_authority_packages(client_id,source,source_ref) values('00000000-0000-4000-d500-00000000000c','owner_directive','DS without a delivery standard');
 insert into services (id, client_id, name) values
   ('00000000-0000-4000-d501-00000000000a', '00000000-0000-4000-d500-00000000000a', 'Service A'),
   ('00000000-0000-4000-d501-00000000000b', '00000000-0000-4000-d500-00000000000a', 'Service B'),
@@ -245,6 +246,9 @@ insert into core_keyword_lists (client_id, brand_workspace_id, version, status, 
    array['00000000-0000-4000-d502-00000000000e']::uuid[], 'test', (select id from team_members limit 1), now()),
   ('00000000-0000-4000-d500-00000000000d', '00000000-0000-4000-d504-00000000000e', 1, 'approved',
    array['00000000-0000-4000-d502-00000000000f']::uuid[], 'test', (select id from team_members limit 1), now());
+-- The replica-mode fixture skips onboarding triggers.
+insert into client_authority_packages(client_id,source,source_ref) values('00000000-0000-4000-d500-00000000000d','owner_directive','DS fixture');
+update client_brand_workspaces set status='approved',approved_by=(select id from team_members limit 1),approved_at=now() where client_id='00000000-0000-4000-d500-00000000000d';
 set local session_replication_role = origin;
 insert into client_delivery_standards (client_id, standard_id, effective_month, source_ref)
 select '00000000-0000-4000-d500-00000000000d', id, (date_trunc('month', now() at time zone 'America/Chicago') - interval '1 month')::date, 'test'
@@ -387,6 +391,9 @@ insert into content_posts (id, client_id, title, status, origin, keyword_id) val
 insert into core_keyword_lists (client_id, version, status, keyword_ids, source_ref, approved_by, approved_at)
 values ('00000000-0000-4000-d500-00000000000e', 1, 'approved', array['00000000-0000-4000-d502-000000000010']::uuid[], 'test',
         (select id from team_members limit 1), now());
+-- The replica-mode fixture skips onboarding triggers.
+insert into client_authority_packages(client_id,source,source_ref) values('00000000-0000-4000-d500-00000000000e','owner_directive','DS fixture');
+update client_brand_workspaces set status='approved',approved_by=(select id from team_members limit 1),approved_at=now() where client_id='00000000-0000-4000-d500-00000000000e';
 set local session_replication_role = origin;
 create function ds_test.slot(id uuid, d date, hold text default null) returns void language sql as $$
   insert into content_plan_items (id, client_id, week_start, deliverable, purpose, topic, service_id, planned_date, standard_key, hold, hold_reason)

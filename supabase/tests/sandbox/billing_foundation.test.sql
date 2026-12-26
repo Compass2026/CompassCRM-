@@ -682,7 +682,9 @@ begin
                              'record_client_agreement_event', 'portal_billing_summary_row', 'portal_entitlement_rows',
                              'plans_agreement_price_guard')
        and (p.prosrc ilike '%stripe%' or (case when p.oid = 'public.authority_service_in_scope(uuid)'::regprocedure
-                 then replace(p.prosrc, 'public.client_entitlements_for(p_client)', '') else p.prosrc end) ilike '%entitlement%' or p.prosrc ilike '%billing%'
+                 then replace(p.prosrc, 'public.client_entitlements_for(p_client)', '')
+                 when p.oid = 'public.authority_limit(uuid,text)'::regprocedure
+                 then replace(p.prosrc, 'public.client_entitlements_for(cid)', '') else p.prosrc end) ilike '%entitlement%' or p.prosrc ilike '%billing%'
             or p.prosrc ~* '\mplans\M' or p.prosrc ilike '%invoice%')),
     (select string_agg(proname, ', ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public' and p.proname not like 'billing\_%'
@@ -690,7 +692,9 @@ begin
                              'record_client_agreement_event', 'portal_billing_summary_row', 'portal_entitlement_rows',
                              'plans_agreement_price_guard')
        and (p.prosrc ilike '%stripe%' or (case when p.oid = 'public.authority_service_in_scope(uuid)'::regprocedure
-                 then replace(p.prosrc, 'public.client_entitlements_for(p_client)', '') else p.prosrc end) ilike '%entitlement%'
+                 then replace(p.prosrc, 'public.client_entitlements_for(p_client)', '')
+                 when p.oid = 'public.authority_limit(uuid,text)'::regprocedure
+                 then replace(p.prosrc, 'public.client_entitlements_for(cid)', '') else p.prosrc end) ilike '%entitlement%'
        or p.prosrc ilike '%billing%' or p.prosrc ~* '\mplans\M' or p.prosrc ilike '%invoice%')));
   perform bl.ok('I2 only the billing read models (0058, 0061) and the portal billing views (0062) are views over billing tables',
     (select array_agg(viewname::text order by viewname) from pg_views where schemaname = 'public'

@@ -276,7 +276,17 @@ begin
  target_time:=(i.planned_date+time '10:00') at time zone 'America/Chicago';
  if (new.review_status='approved' and old.review_status<>'approved')
    or (new.publish_status='scheduled' and old.publish_status in ('not_scheduled','failed')) then
-   if not exists(select from authority_rollout where approver=task_actor()) or not post_caller_is_human() then
+   if old.publish_status='failed' and post_caller_kind()='publisher' then
+     if old.review_status<>'approved' or new.review_status<>'approved'
+        or old.approved_hash is null or old.approved_hash is distinct from new.approved_hash
+        or new.approved_hash is distinct from social_post_hash(social_post_snapshot(new))
+        or new.scheduled_at is distinct from old.scheduled_at
+        or new.approved_publish_at is distinct from old.approved_publish_at
+        or new.approved_destination is distinct from old.approved_destination
+        or new.publish_key is distinct from old.publish_key then
+       raise exception 'Retry requires the same approval, content, destination and schedule.';
+     end if;
+   elsif not exists(select from authority_rollout where approver=task_actor()) or not post_caller_is_human() then
      raise exception 'The configured Compass owner must approve this calendar.' using errcode='42501'; end if;
    issue:=authority_problem(i,new);
    if issue is not null then raise exception '%',issue; end if;
@@ -392,7 +402,8 @@ create function authority_task(cid uuid,k text,title_text text,details text,due 
 language sql set search_path=public,pg_temp as $$
  insert into tasks(client_id,key,title,owner,status,due_date,notes)
  values(cid,'authority-v3:'||k,left(title_text,200),'TOM','open',due,left(details,1800))
- on conflict(client_id,key) where key like 'authority-v3:%' and status<>'done' do nothing
+ on conflict(client_id,key) where key like 'authority-v3:%' and status<>'done' do update set notes=excluded.notes,title=excluded.title,due_date=excluded.due_date
+ where excluded.key='authority-v3:error' and tasks.notes is distinct from excluded.notes
 $$;
 revoke all on function authority_task(uuid,text,text,text,date) from public,anon,authenticated,service_role;
 

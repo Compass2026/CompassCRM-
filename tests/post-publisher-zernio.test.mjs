@@ -125,6 +125,7 @@ function fakeStore({ posts = [], accounts = [binding()], settings = { enabled: t
     publishingFacebookPosts: async () => list((p) => p.platform === "facebook" && p.publish_status === "publishing"),
     failedFacebookPosts: async () => list((p) => p.platform === "facebook" && p.publish_status === "failed" && p.review_status === "approved"),
     zernioRuns: async (id) => s.runs.filter((r) => r.post_id === id && r.transport === "zernio"),
+    authoritySendAllowed: async () => true,
     postGate: async (id) => { const p = s.posts.get(id); return p ? { review_status: p.review_status, publish_status: p.publish_status, hash_ok: !s.claimErrors[id], grounding_problems: [] } : null; },
     brandAsset: async (id) => (id === "ba-edge" ? { id, client_id: LUCAS, storage_path: IMG_PATH, content_hash: JPEG_HASH, mime_type: "image/jpeg" } : null),
     creativeAsset: async () => null,
@@ -158,7 +159,7 @@ function fakeZernio({ agenda = { posts: [], pagination: { pages: 0, total: 0 } }
       assert.equal(method, "PUT");
       assert.equal(headers.Authorization, undefined, "the upload never carries the key");
       z.uploads.push({ url: u.toString(), type: headers["Content-Type"], bytes: new Uint8Array(await init.body.arrayBuffer()) });
-      return new Response(null, { status: 200 });
+      return new Response(null, { status: z.uploadStatus ?? 200 });
     }
     assert.equal(u.origin + "/api", "https://zernio.com/api".replace(/\/api$/, "") + "/api");
     assert.equal(headers.Authorization, `Bearer ${PUBLISH_KEY_VALUE}`, "only the publish key is ever sent");
@@ -198,7 +199,7 @@ const setup = (storeOpts = {}, zOpts = {}) => {
   const { store, s } = fakeStore(storeOpts);
   const z = fakeZernio(zOpts);
   const pub = createPostPublisher({ store, fetch: z.fetch, now: () => s.now });
-  return { pub, s, z };
+  return { pub, s, z, store };
 };
 const creates = (z) => z.calls.filter((c) => c.method === "POST" && c.url.endsWith("/v1/posts"));
 const zernioWrites = (z) => z.calls.filter((c) => c.method !== "GET");
@@ -744,4 +745,66 @@ test("V3 checks per-platform schedules, nested account IDs and exact GBP destina
   assert.match(await guard([first, { ...second, pagination: { page: 2, total: 3, pages: 2 } }]), /Cannot verify/);
   assert.match(await guard([{ posts: [], pagination: { pages: 0 } }]), /Cannot verify/);
   assert.equal(await guard([first, { ...second, posts: [row("locations/1234", "2026-10-15T12:00:00Z")] }]), null);
+});
+
+test("F2: 50 refused claims each get one task and the next post still publishes", async () => {
+  const refused=Array.from({length:50},(_,i)=>fbPost("hold-"+i,{snapshot:{authority_day:"2026-10-14"}}));
+  const {pub,s}=setup({posts:[...refused,fbPost("legacy")],
+    claimErrors:Object.fromEntries(refused.map(r=>[r.id,"Authority delivery is held."]))},
+    {agenda:{posts:[],pagination:{pages:0,total:0}}});
+  await pub.tick({mode:"tick"});
+  assert.equal(s.posts.get("legacy").publish_status,"published");
+  await pub.tick({mode:"tick"});
+  assert.equal(s.tasks.filter(t=>t.status==="open").length,50);
+  assert.equal(new Set(s.tasks.map(t=>t.post_id)).size,50);
+  assert.equal(s.runs.filter(t=>t.outcome==="blocked").length,50);
+});
+test("F3: calendar isolation, failed rows, live evidence and own provider ID",async()=>{
+  const {providerConflict}=await import("../supabase/functions/post-publisher/authority-queue.ts");
+  const entry={platform:"facebook",accountId:ZACC};
+  const row={_id:"existing",scheduledFor:NOW.toISOString(),platforms:[entry]};
+  const check=(r,id)=>providerConflict({calendar:async()=>({ok:true,json:{posts:[r],pagination:{pages:1,total:1}}})},binding(),"2026-10-14",id);
+  assert.equal(await check({platforms:[null,{...entry,accountId:"someone-else",scheduledFor:"invalid"}]}),null);
+  assert.equal(await check({...row,status:"failed"}),null);
+  assert.equal(await check(row,"existing"),null);
+  assert.match(await check({...row,status:"failed",platforms:[{...entry,platformPostUrl:"https://example.org/live"}]}),/occupies/);
+  assert.match(await check(row),/occupies/);
+  assert.match(await check({platforms:[entry]}),/Cannot verify/);
+});
+test("F1: a retry exception stays local to that post",async()=>{
+  const {pub,s,store}=setup({posts:[fbPost("fault",{publish_status:"failed",publish_attempts:1,last_attempt_at:"2026-10-14T12:00:00Z"}),fbPost("healthy")]});
+  s.runs.push({post_id:"fault",outcome:"failed",transient:true});
+  store.retry=async()=>{throw Error("refused")};
+  await pub.tick({mode:"tick"});
+  assert.equal(s.posts.get("healthy").publish_status,"published");
+  assert.equal(s.tasks.filter(t=>t.post_id==="fault").length,1);
+});
+
+test("F2: a changing due queue advances past 200 refusals with equal time stamps",async()=>{
+  const {duePages}=await import("../supabase/functions/post-publisher/store.ts");
+  const rows=Array.from({length:201},(_,i)=>fbPost(String(i).padStart(4,"0")));
+  let seen=0;
+  const read=async(_now,limit,after)=>rows.filter(r=>!after||r.id>after.id).slice(0,limit);
+  for await(const row of duePages(read,NOW.toISOString())){
+    assert.equal(Number(row.id),seen++);
+    if(seen%3===0)rows.shift();
+  }
+  assert.equal(seen,201);
+});
+
+test("F8: a failed Reel upload never submits a post",async()=>{
+  const {pub,z,s}=reelSetup(reelFixture());
+  z.uploadStatus=503;
+  await pub.tick({mode:"tick"});
+  assert.equal(z.uploads.length,1);
+  assert.equal(z.creates.length,0);
+  assert.equal(s.posts.get("p1").publish_status,"failed");
+});
+
+test("F6: an emergency stop between the upload and create prevents delivery",async()=>{
+  const {pub,z,store}=reelSetup(reelFixture());
+  store.authoritySendAllowed=async()=>false;
+  await pub.tick({mode:"tick"});
+  assert.equal(z.uploads.length,1);
+  assert.equal(z.creates.length,0);
 });

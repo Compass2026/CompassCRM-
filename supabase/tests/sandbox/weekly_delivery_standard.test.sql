@@ -51,6 +51,9 @@ set local session_replication_role = replica;
 insert into clients (id, name, status, website_url)
 select wd.id(c), 'WD ' || c, s::client_status, 'https://' || lower(c) || '.example.test'
 from (values ('W1', 'active'), ('W2', 'active'), ('W3', 'active'), ('W4', 'active'), ('W5', 'launching'), ('W6', 'active')) v(c, s);
+-- Match the package normally created by the onboarding trigger.
+insert into client_authority_packages(client_id,source,source_ref)
+select wd.id(c),'owner_directive','WD fixture' from unnest(array['W1','W2','W3','W4','W5','W6']) c;
 insert into brand_boards (client_id, status, approved_on)
 select wd.id(c), 'approved', now() from unnest(array['W1', 'W2', 'W4', 'W5', 'W6']) c;
 insert into services (id, client_id, name, status, page_url)

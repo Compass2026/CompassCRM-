@@ -44,6 +44,7 @@ insert into clients (id, name, status, website_url) values
   (ws_test.id('D'), 'WS Draft board', 'launching', 'https://d.example.test'), (ws_test.id('K'), 'WS No intent', 'active', 'https://k.example.test'),
   (ws_test.id('M'), 'WS Multi', 'active', 'https://parent.example.test'), (ws_test.id('P'), 'WS Proposed list', 'active', 'https://p.example.test'),
   (ws_test.id('O'), 'WS Out of core', 'active', 'https://o.example.test');
+insert into client_authority_packages(client_id,source,source_ref) select ws_test.id(c),'owner_directive','WS fixture' from unnest(array['A','L','D','K','M','P','O']) c;
 insert into brand_boards (client_id, status, approved_on) values
   (ws_test.id('A'), 'approved', now()), (ws_test.id('L'), 'approved', now()), (ws_test.id('D'), 'draft', null),
   (ws_test.id('K'), 'approved', now()), (ws_test.id('M'), 'draft', null), (ws_test.id('P'), 'approved', now()),
@@ -677,6 +678,7 @@ end $$;
 -- ── Locations: several verified Business Profile locations per client ──────
 set local session_replication_role = replica;
 insert into clients (id, name, status, website_url) values (ws_test.id('G'), 'WS Two locations', 'active', 'https://g.example.test');
+insert into client_authority_packages(client_id,source,source_ref) values(ws_test.id('G'),'owner_directive','WS fixture');
 insert into brand_boards (client_id, status, approved_on) values (ws_test.id('G'), 'approved', now());
 insert into services (id, client_id, name, status, page_url) values (ws_test.id('sG'), ws_test.id('G'), 'Service G', 'approved', 'https://g.example.test/service');
 insert into keywords (id, client_id, keyword, service_id, is_active, intent, city) values

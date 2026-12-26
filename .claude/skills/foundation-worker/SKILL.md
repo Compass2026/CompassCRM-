@@ -29,6 +29,11 @@ layout and the trigger behaviour this skill relies on. The Supabase project is
   are being corrected, or the board is not approved, block the draft with
   that reason rather than writing against stale foundation. Report work as
   *in review*, never as done or published; only Tom approves or publishes.
+- Before starting each new stage, draft, external lookup or write, check
+  `select public.authority_new_work('<client_id>'::uuid)` again. Skip the
+  client on false, missing access or a missing function. Do not queue skipped
+  weeks. Keep existing approvals and reservations intact. For a V3 slot,
+  check the current program and channel through the CRM claim function too.
 - **Stage status decides what is work, never open tasks.** Six clients carry
   open checklist tasks on stages the Sept 7 backfill marked `complete`. Leave
   them alone.
@@ -201,7 +206,7 @@ with fnd as (
   from client_pipelines cp
   join pipelines p on p.id = cp.pipeline_id and p.key = 'foundation'
   join clients c on c.id = cp.client_id
-  where cp.status = 'active' and c.status in ('launching','active')
+  where cp.status = 'active' and c.status in ('launching','active') and public.authority_new_work(c.id)
 )
 select f.name, f.client_id, f.website_url, cs.id as client_stage_id, s.name as stage,
        s.sort_order, cs.status, cs.started_at, cs.evidence
@@ -229,7 +234,7 @@ join clients c on c.id = cp.client_id
 join client_stages cs on cs.client_pipeline_id = cp.id
 join stages s on s.id = cs.stage_id and s.sort_order >= 2
 where cp.status = 'active' and cs.status not in ('complete','skipped')
-  and c.status in ('launching','active')
+  and c.status in ('launching','active') and public.authority_new_work(c.id)
   and foundation_complete(c.id)
   and not exists (
     select 1 from client_stages cs2 join stages s2 on s2.id = cs2.stage_id
@@ -256,7 +261,7 @@ join clients c on c.id = cp.client_id
 join client_stages cs on cs.client_pipeline_id = cp.id
 join stages s on s.id = cs.stage_id
 where cp.status = 'active' and cs.status not in ('complete','skipped')
-  and c.status in ('launching','active')
+  and c.status in ('launching','active') and public.authority_new_work(c.id)
   and foundation_complete(c.id)
   and not exists (
     select 1 from client_stages cs2 join stages s2 on s2.id = cs2.stage_id
@@ -278,7 +283,7 @@ from monthly_cycles mc
 join clients c on c.id = mc.client_id
 join tasks t on t.monthly_cycle_id = mc.id and t.key = 'monthly_report'
 where mc.status = 'open' and t.status <> 'done'
-  and c.status in ('launching','active')
+  and c.status in ('launching','active') and public.authority_new_work(c.id)
 order by mc.period, c.name;
 ```
 
@@ -305,7 +310,7 @@ from monthly_cycles mc
 join clients c on c.id = mc.client_id
 join tasks t on t.monthly_cycle_id = mc.id and t.key = 'site_updates'
 left join sites s on s.client_id = c.id
-where mc.status = 'open' and t.status <> 'done' and c.status = 'active'
+where mc.status = 'open' and t.status <> 'done' and c.status = 'active' and public.authority_new_work(c.id)
 order by mc.period, c.name;
 ```
 
@@ -324,7 +329,7 @@ select c.name, c.id as client_id, t.id as task_id, t.due_date, s.content_paths, 
 from tasks t
 join clients c on c.id = t.client_id
 left join sites s on s.client_id = c.id
-where t.key = 'blog_post' and t.status <> 'done' and c.status in ('active', 'launching')
+where t.key = 'blog_post' and t.status <> 'done' and c.status in ('active', 'launching') and public.authority_new_work(c.id)
   and lower(regexp_replace(split_part(coalesce(c.website_url,''),'/',3),'^www\.','','i'))
       not in ('gingerhuffinteriors.com','bhgsafety.com')
   -- a draft already written (in review, rejected, …) waits for a person
@@ -347,7 +352,7 @@ select c.name, c.id as client_id, t.id as task_id, t.status, t.due_date, t.notes
        substring(t.key from 13)::uuid as plan_item_id
 from tasks t join clients c on c.id = t.client_id
 where t.key like 'social\_slot:%' and t.status in ('open', 'in_progress')
-  and c.status in ('active', 'launching')
+  and c.status in ('active', 'launching') and public.authority_new_work(c.id)
 order by t.due_date, c.name;
 ```
 
@@ -361,7 +366,7 @@ select c.name, c.id as client_id, t.id as task_id, t.status, t.updated_at,
        substring(t.key from 17)::uuid as opportunity_id
 from tasks t join clients c on c.id = t.client_id
 where t.key like 'authority\_draft:%' and t.status in ('open', 'in_progress')
-  and c.status not in ('paused', 'offboarded')
+  and c.status not in ('paused', 'offboarded') and public.authority_new_work(c.id)
 order by t.created_at;
 ```
 
@@ -375,7 +380,7 @@ select c.name, c.id as client_id, t.id as task_id, t.status, substring(t.key fro
 from tasks t join clients c on c.id = t.client_id
 join content_drafts d on d.id = substring(t.key from 15)::uuid
 where t.key like 'content\_draft:%' and t.status in ('open', 'in_progress') and d.status = 'requested'
-  and c.status not in ('paused', 'offboarded')
+  and c.status not in ('paused', 'offboarded') and public.authority_new_work(c.id)
 order by t.created_at;
 ```
 

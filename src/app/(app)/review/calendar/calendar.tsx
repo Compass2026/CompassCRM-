@@ -1,5 +1,6 @@
 "use client";
 
+import { Criteria, readCriteria } from "@/components/authority-criteria";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -70,7 +71,7 @@ export function Calendar({ client, name, data }: { client: string; name: string;
             (await verify(await res.arrayBuffer(), row.format === "reel")) !== reviewedFile(row)?.content_hash
           )
             throw Error("Preview verification failed. Refresh the calendar and check the file.");
-          payload.push({ ...entry, score: Number(form?.get("score")), evidence: String(form?.get("evidence")) });
+          payload.push({ ...entry, criteria: readCriteria(form), evidence: String(form?.get("evidence")) });
         } else if (action === "reject") {
           payload.push({
             ...entry,
@@ -318,7 +319,7 @@ export function Calendar({ client, name, data }: { client: string; name: string;
                     <>
                       {!r.issue && r.preview && (
                         <details>
-                          <summary className="cursor-pointer font-medium">Check creative and record score</summary>
+                          <summary className="cursor-pointer font-medium">Check creative and grade</summary>
                           <form
                             className="mt-2 space-y-2"
                             onSubmit={(e) => {
@@ -330,16 +331,7 @@ export function Calendar({ client, name, data }: { client: string; name: string;
                               Check brand, source rights, accuracy, keyword, CTA, destination and final media. Play
                               the full Reel and check audio rights.
                             </p>
-                            <input
-                              required
-                              className="w-full rounded border p-2"
-                              name="score"
-                              type="number"
-                              min="0"
-                              max="100"
-                              placeholder="Score out of 100"
-                              aria-label="Quality score"
-                            />
+                            <Criteria />
                             <textarea
                               required
                               className="w-full rounded border p-2"
