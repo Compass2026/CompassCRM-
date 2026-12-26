@@ -15,6 +15,20 @@ begin
 end
 $undo$;
 
+-- 20261226194435 filters both worker loops. Remove only that later change
+-- when checking the historical rollback against its original function hash.
+do $undo$
+declare
+  src text := pg_get_functiondef('public.create_weekly_blog_tasks()'::regprocedure);
+  predicate text := 'and not exists (select 1 from public.client_authority_packages ap where ap.client_id = cl.id and ap.paused_at is not null)' || chr(10) || '      ';
+begin
+  if to_regclass('public.client_authority_packages') is null then return; end if;
+  if cardinality(string_to_array(src, predicate)) <> 3 then
+    raise exception 'Expected two package pause checks in weekly drafts';
+  end if;
+  execute replace(src, predicate, '');
+end
+$undo$;
 -- V3 adds a per-day index and team report over retired_at. These are
 -- later dependencies of the weekly columns being rolled back in this test.
 drop view social_history_authority_performance;
