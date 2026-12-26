@@ -159,3 +159,26 @@ test("the copy check passes copy the drafter would accept and refuses what it wo
   const missing = await check()(CLIENT, "00000000-0000-4000-8000-000000000000", GOOD, [OC, WARRANTY]);
   assert.equal(missing.code, "post_not_found");
 });
+
+test("an edit that only removes claims may fall under the minimum; anything else short of it is still refused", async () => {
+  const cites = { ...LUCAS_POST, linked_claim_ids: [OC, WARRANTY] };
+  const plain = GOOD.replace(/\s*[^.]*Owens Corning[^.]*\./g, "").replace(/\s*[^.]*[Ww]arranty[^.]*\./g, "")
+    + " Before you call, note when the leak shows up and take a few dated photos of the ceiling and of the roof from the ground.";
+  const removed = await check(cites)(CLIENT, POST, plain, []);
+  assert.equal(removed.ok, true, JSON.stringify(removed));
+  assert.ok(removed.warnings.some((w) => w.code === "claims_removed_below_minimum"), "the shortfall is surfaced to review");
+
+  const neverCited = await check({ ...LUCAS_POST, linked_claim_ids: [] })(CLIENT, POST, plain, []);
+  assert.equal(neverCited.ok, false, "a post that cited nothing gets no allowance");
+  assert.match(neverCited.message, /too_few_claims/);
+
+  const unknownLinks = await check(LUCAS_POST)(CLIENT, POST, plain, []);
+  assert.equal(unknownLinks.ok, false, "without the post's current claims there is no allowance");
+
+  const swapped = await check({ ...LUCAS_POST, linked_claim_ids: [WARRANTY] })(CLIENT, POST, plain, ["00000000-0000-4000-8000-00000000dead"]);
+  assert.equal(swapped.ok, false, "adding a claim the post did not cite is not a removal");
+
+  const hype = await check(cites)(CLIENT, POST, plain + " The best roofer in town.", []);
+  assert.equal(hype.ok, false, "other lint problems still refuse a removal");
+  assert.ok(hype.problems.some((p) => p.code !== "too_few_claims"));
+});

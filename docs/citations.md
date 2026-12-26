@@ -500,3 +500,31 @@ counts and filters always cover the whole location.
   1,000 rows. It includes the identity-change sequence, current evidence vs.
   the import, and 1,200 extra listings (one with 3,500 checks). Screenshots are
   in `docs/screenshots/citations/`.
+
+## Business Profiles: account access
+
+On each client's Citations tab, Business Profiles shows nine directory
+platforms beyond Google. The list is available even if there are no Citation
+locations yet. Public links from existing, non-archived Citation records are
+shown by location where available, and a teammate can save an exact public or
+management link. A platform landing or claim page is labeled separately.
+
+Access is a manual, team-only record in `client_business_profiles`, separate
+from listing accuracy or the visibility of a public listing. Access verified
+requires the teammate to confirm actual management access and identify the
+account/locations and their role. A verified account for one location does not
+establish coverage for the rest. New platforms are Not checked until recorded;
+do not enter passwords, one-time links or access tokens.
+
+No platform calls, claims, credential storage, client notifications, or
+publishing are done here. Apply the additive profile migration before enabling
+the code against a database; until then the section reports access as unavailable.
+
+### Industry Profiles
+
+Assigned industry profiles appear beneath the core nine on the same client's
+tab. They use the same access evidence and link fields, without affecting
+the core count. The initial assignments are Owens Corning for Lucas,
+Houzz for Ginger Huff and Show Me Design, Tesla's installer directory for
+Logic Solar, and LinkedIn for BHG. An official lookup page is not a verified
+listing. No platform accounts are created or changed by this feature.

@@ -11,6 +11,7 @@ import {
   reviseDraftAction,
   saveDraftAction,
   submitDraftAction,
+  supersedeDraftAction,
   withdrawDraftAction,
   type DraftFormState,
 } from "@/app/draft-actions";
@@ -94,6 +95,38 @@ export function ReviewDraftForms({ clientId, draftId, version, ready }: { client
   );
 }
 
+export type SupersedeCandidate = { id: string; label: string };
+export function SupersedeDraftForm({ clientId, draftId, candidates }: { clientId: string; draftId: string; candidates: SupersedeCandidate[] }) {
+  const [state, action, pending] = useActionState(supersedeDraftAction.bind(null, clientId, draftId), {});
+  if (state.ok) return <Message state={state} />;
+  return (
+    <form action={action} className="space-y-2" data-supersede-draft>
+      <Label htmlFor="supersede_by">Retire as superseded</Label>
+      <p className="text-xs text-muted-foreground">
+        For a duplicate or replaced request. The request and its history stay; nothing drafts it again, its open task closes
+        without counting as delivered, and its plan slot is released.
+      </p>
+      {candidates.length === 0 ? (
+        <p className="text-xs text-muted-foreground" data-supersede-none>No other draft of this client can replace it.</p>
+      ) : (
+        <div className="space-y-2">
+          <select id="supersede_by" name="superseded_by" required defaultValue={candidates[0].id}
+            className="h-9 w-full max-w-xl rounded-md border bg-background px-2 text-sm">
+            {candidates.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          </select>
+          <Textarea name="reason" rows={2} maxLength={500} required placeholder="Why (e.g. duplicate request for the same keyword)" className="max-w-xl" />
+          <label className="flex items-start gap-2 text-xs">
+            <input type="checkbox" name="confirm" required className="mt-0.5" />
+            <span>I understand this is final: the request is never drafted again and cannot be reopened.</span>
+          </label>
+          <Button type="submit" size="sm" variant="outline" disabled={pending}>{pending ? "Retiring…" : "Retire request"}</Button>
+        </div>
+      )}
+      <Message state={state} />
+    </form>
+  );
+}
+
 export function RegenerateForm({ clientId, draftId }: { clientId: string; draftId: string }) {
   const [state, action, pending] = useActionState(regenerateDraftAction.bind(null, clientId, draftId), {});
   return (
@@ -111,7 +144,7 @@ export function RegenerateForm({ clientId, draftId }: { clientId: string; draftI
 type Claim = { id: string; claim: string; status: string; source: string | null };
 export function EditDraftForm({ clientId, draftId, version, draft, claims, linked }: {
   clientId: string; draftId: string; version: number; claims: Claim[]; linked: string[];
-  draft: { title: string | null; slug: string | null; meta_title: string | null; meta_description: string | null; h1: string | null; tldr?: string | null;
+  draft: { title: string | null; slug: string | null; meta_title: string | null; meta_description: string | null; h1: string | null; tldr?: string | null; editorial_date?: string | null;
     outline: { level: number; heading: string }[]; body_markdown: string | null; internal_links: { url: string; anchor: string }[]; cta: { text?: string; url?: string | null } };
 }) {
   const [state, action, pending] = useActionState(saveDraftAction.bind(null, clientId, draftId, version), {});
@@ -121,6 +154,11 @@ export function EditDraftForm({ clientId, draftId, version, draft, claims, linke
       <div className="grid gap-3 sm:grid-cols-2">
         <div className={f}><Label htmlFor="d_title">Title</Label><Input id="d_title" name="title" defaultValue={draft.title ?? ""} /></div>
         <div className={f}><Label htmlFor="d_slug">Slug</Label><Input id="d_slug" name="slug" defaultValue={draft.slug ?? ""} /></div>
+        <div className={`${f} sm:col-span-2`}>
+          <Label htmlFor="d_editorial_date">Article display date</Label>
+          <Input id="d_editorial_date" name="editorial_date" type="date" defaultValue={draft.editorial_date ?? ""} />
+          <p className="text-xs text-muted-foreground">Optional date shown on the article. Leave blank to use its publication day. Actual publishing records keep their real timestamps. Changes require a fresh content review.</p>
+        </div>
         <div className={f}><Label htmlFor="d_mt">Meta title</Label><Input id="d_mt" name="meta_title" defaultValue={draft.meta_title ?? ""} /></div>
         <div className={f}><Label htmlFor="d_h1">H1</Label><Input id="d_h1" name="h1" defaultValue={draft.h1 ?? ""} /></div>
         <div className={`${f} sm:col-span-2`}><Label htmlFor="d_md">Meta description</Label><Input id="d_md" name="meta_description" defaultValue={draft.meta_description ?? ""} /></div>

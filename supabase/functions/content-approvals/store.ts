@@ -82,7 +82,7 @@ export function createStore(supabase: Client): Store {
 export function createPostTargetReader(supabase: Client) {
   return async function postTarget(clientId: string, postId: string): Promise<PostTarget | null> {
     const { data, error } = await supabase.from("social_posts")
-      .select("platform, post_type, search_intent, service_id, keyword_id, offer_id, cta_type, cta_url, social_account_id, run:drafter_runs!social_posts_drafter_run_fk(target), post_assets(brand_asset_id, sort_order, role)")
+      .select("platform, post_type, search_intent, service_id, keyword_id, offer_id, cta_type, cta_url, social_account_id, run:drafter_runs!social_posts_drafter_run_fk(target), post_assets(brand_asset_id, sort_order, role), post_claims(claim_id)")
       .eq("id", postId).eq("client_id", clientId).maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) return null;
@@ -96,6 +96,7 @@ export function createPostTargetReader(supabase: Client) {
       service_id: data.service_id, keyword_id: data.keyword_id, offer_id: data.offer_id,
       cta_type: data.cta_type, cta_url: data.cta_url, social_account_id: data.social_account_id,
       asset_ids: media, campaign_mode: mode === "keyword" || mode === "non_search" ? mode : null,
+      linked_claim_ids: ((data.post_claims ?? []) as { claim_id: string }[]).map((c) => c.claim_id),
     };
   };
 }

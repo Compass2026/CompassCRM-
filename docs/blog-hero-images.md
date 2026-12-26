@@ -63,4 +63,10 @@ sites exactly as before). A hero article additionally requires:
 A site without them **refuses** the article ("needs the Compass blog hero
 image upgrade") rather than publishing it without its image. The folder must
 match the site row's `content_paths.blog_images` (default above). The
-Markdown adapter refuses hero articles.
+Markdown sites opt in with the same image fields plus `tldr: true`. The publisher
+writes the approved summary to `tldr` and the image object to `hero_image` in
+frontmatter, and commits the image with the matching article. An image-only
+Markdown production push is refused. Existing articles keep their previous
+behavior. BHG renderers show title, summary, image, article and CTA in order;
+generated graphics carry an illustrative caption and the hero is used in
+Open Graph and BlogPosting metadata.

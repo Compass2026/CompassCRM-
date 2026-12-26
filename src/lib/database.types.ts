@@ -1,3 +1,4 @@
+import type { BusinessProfileAccess } from "./business-profiles";
 import type { GrowthRanking } from "./growth-rankings";
 import type { RolloutReview, RolloutWrite } from "./agency-rollout";
 import type { BacklinkOpportunity, BacklinkCheck, PortalBacklink } from "./backlinks";
@@ -21,6 +22,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      client_business_profiles: {
+        Row: BusinessProfileAccess
+        Insert: Omit<BusinessProfileAccess, "checked_at" | "checked_by" | "updated_at">
+        Update: Partial<Omit<BusinessProfileAccess, "client_id" | "provider" | "checked_at" | "checked_by" | "updated_at">>
+        Relationships: []
+      }
       client_onboarding_items: {
         Row: Omit<OnboardingRow, "section" | "scope" | "title" | "guidance" | "depends_on" | "evidence_source" | "citation_directory_key" | "pipeline_task_key" | "sort_order" | "standard_version" | "item_active" | "scope_label" | "location_hide_address" | "pipeline_task_id" | "pipeline_task_status" | "pipeline_task_title" | "signal" | "location_status" | "client_service_scope"> & { created_at: string; updated_by: string | null }
         Insert: { client_id: string; item_key: string; site_id?: string | null; location_id?: string | null }
@@ -4787,6 +4794,10 @@ export type Database = {
           slug: string | null
           source_task_id: string | null
           status: string
+          superseded_actor: string | null
+          superseded_at: string | null
+          superseded_by: string | null
+          superseded_reason: string | null
           structured_data: Json | null
           submitted_at: string | null
           target_url: string | null
@@ -4839,6 +4850,10 @@ export type Database = {
           slug?: string | null
           source_task_id?: string | null
           status?: string
+          superseded_actor?: string | null
+          superseded_at?: string | null
+          superseded_by?: string | null
+          superseded_reason?: string | null
           structured_data?: Json | null
           submitted_at?: string | null
           target_url?: string | null
@@ -4891,6 +4906,10 @@ export type Database = {
           slug?: string | null
           source_task_id?: string | null
           status?: string
+          superseded_actor?: string | null
+          superseded_at?: string | null
+          superseded_by?: string | null
+          superseded_reason?: string | null
           structured_data?: Json | null
           submitted_at?: string | null
           target_url?: string | null
@@ -5047,6 +5066,9 @@ export type Database = {
           id: string
           keyword_id: string | null
           notes: string | null
+          not_delivered_at: string | null
+          not_delivered_by: string | null
+          not_delivered_reason: string | null
           output_url: string | null
           planned_date: string | null
           purpose: string
@@ -5082,6 +5104,9 @@ export type Database = {
           id?: string
           keyword_id?: string | null
           notes?: string | null
+          not_delivered_at?: string | null
+          not_delivered_by?: string | null
+          not_delivered_reason?: string | null
           output_url?: string | null
           planned_date?: string | null
           purpose: string
@@ -5117,6 +5142,9 @@ export type Database = {
           id?: string
           keyword_id?: string | null
           notes?: string | null
+          not_delivered_at?: string | null
+          not_delivered_by?: string | null
+          not_delivered_reason?: string | null
           output_url?: string | null
           planned_date?: string | null
           purpose?: string
@@ -13628,7 +13656,15 @@ export type Database = {
         Args: { p_note?: string; p_page_type?: string; p_plan_item_id: string }
         Returns: Json
       }
+      content_draft_supersede: {
+        Args: { p_draft_id: string; p_reason: string; p_superseded_by: string }
+        Returns: Json
+      }
       content_draft_write: { Args: { p: Json }; Returns: Json }
+      content_slot_not_delivered: {
+        Args: { p_plan_item_id?: string; p_reason: string; p_task_id?: string }
+        Returns: Json
+      }
       content_draft_write_with_hero: { Args: { p: Json }; Returns: Json }
       content_drafter_session_active: { Args: never; Returns: boolean }
       converge_client: { Args: { p_client_id: string }; Returns: boolean }

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Device, Call } from "@twilio/voice-sdk";
 import { phoneReasons as reasons } from "@/lib/client-phone-messages";
 import { afterSend, canPress, classifySend, newComposer, sendsOnKey, type Composer } from "@/lib/client-phone-composer";
-import { messageStatusLabel } from "@/lib/communications";
+import { formatPhone, messageStatusLabel } from "@/lib/communications";
 async function phoneRequest(
   clientId: string,
   mode: string,
@@ -34,6 +34,9 @@ type PhoneSnapshot = {
   calls: {
     id: string;
     direction: string;
+    from_number: string;
+    to_number: string;
+    callback_phase?: string | null;
     status: string;
     duration: number | null;
     created_at: string;
@@ -44,6 +47,8 @@ type PhoneSnapshot = {
   can_send: boolean;
   reason: string | null;
   voice_ready: boolean;
+  callback_ready?: boolean;
+  callback_mobile_last_four?: string | null;
 };
 // The lead's text thread and composer, like any messaging app: type, press
 // Send (or Enter; Shift+Enter is a new line). The press saves the text and
@@ -454,29 +459,95 @@ export function LeadCalls({
   inquiryId: string;
 }) {
   const [calls, setCalls] = useState<PhoneSnapshot["calls"]>([]),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [refreshing, setRefreshing] = useState(false),
+    [refreshNotice, setRefreshNotice] = useState(""),
+    [callbackConfig, setCallbackConfig] = useState<PhoneSnapshot | null>(null),
+    [callbackStarting, setCallbackStarting] = useState<string | null>(null),
+    [callbackNotice, setCallbackNotice] = useState("");
+  const historyScope = useRef({clientId, inquiryId});
+  const refreshPending = useRef(false);
+  const historyRequest = useRef(0);
+  const callbackPending = useRef(false);
+  const callbackRequest = useRef<{source: string; id: string} | null>(null);
   useEffect(() => {
+    historyScope.current = {clientId, inquiryId};
+    const version = ++historyRequest.current;
     let live = true;
     phoneRequest(clientId, "load", { inquiry_id: inquiryId })
       .then((d) => {
-        if (live) setCalls(d.calls);
+        if (live && version === historyRequest.current) {
+          setCalls(d.calls);
+          setCallbackConfig(d);
+          setCallbackNotice("");
+          setError("");
+          setRefreshNotice("");
+        }
       })
       .catch(() => {
-        if (live) setError("Call history could not be loaded.");
+        if (live && version === historyRequest.current) setError("Call history could not be loaded.");
       });
     return () => {
       live = false;
     };
   }, [clientId, inquiryId]);
   async function refresh() {
+    if (refreshPending.current || callbackPending.current) return;
+    refreshPending.current = true;
+    setRefreshing(true);
+    setRefreshNotice("");
+    setError("");
+    const scope = historyScope.current;
+    ++historyRequest.current;
     try {
-      const d = await phoneRequest(clientId, "load", { inquiry_id: inquiryId });
+      const d = await phoneRequest(clientId, "refresh_calls", { inquiry_id: inquiryId });
+      if (scope !== historyScope.current) return;
       setCalls(d.calls);
+      setCallbackConfig(d);
       setError("");
+      setRefreshNotice(d.call_sync?.unavailable
+        ? "Saved history refreshed. Some live call statuses could not be checked. Try again shortly."
+        : `Updated at ${new Date().toLocaleTimeString()}. ${d.call_sync?.checked ? "Phone provider checked." : "Call history is up to date."}`);
     } catch {
-      setError("Call history could not be loaded.");
+      if (scope === historyScope.current) setError("Call history could not be refreshed. Please try again.");
+    } finally {
+      refreshPending.current = false;
+      setRefreshing(false);
     }
   }
+  async function callBack(source: string) {
+    if (callbackPending.current || refreshPending.current) return;
+    callbackPending.current = true;
+    setCallbackStarting(source);
+    setCallbackNotice("");
+    setError("");
+    const scope = historyScope.current;
+    ++historyRequest.current;
+    if (callbackRequest.current?.source !== source) callbackRequest.current = {source, id: crypto.randomUUID()};
+    try {
+      const d = await phoneRequest(clientId, "mobile_callback", {
+        inquiry_id: inquiryId, source_call_id: source, request_id: callbackRequest.current.id,
+      });
+      if (scope !== historyScope.current) return;
+      setCalls(d.calls);
+      setCallbackConfig(d);
+      if (d.callback.status === "callback-uncertain") {
+        setCallbackNotice("The call request is not confirmed yet. Check your mobile and refresh calls. Retrying this request will not place a second call.");
+      } else {
+        callbackRequest.current = null;
+        setCallbackNotice(d.callback.status === "failed"
+          ? "The call could not be placed. Please try again shortly."
+          : d.callback.duplicate ? "This callback request was already received. Check the call log for its status."
+          : `Calling the business mobile ending ${d.callback_mobile_last_four}. Answer and press 1 to connect to the customer.`);
+      }
+    } catch (e) {
+      if (scope === historyScope.current) setError(e instanceof Error ? e.message : "Callback could not be started. Check your mobile before retrying.");
+    } finally {
+      callbackPending.current = false;
+      setCallbackStarting(null);
+    }
+  }
+  const callbackActive = calls.some(c => c.callback_phase && c.callback_phase !== "finished");
   return (
     <section
       className="mt-5 rounded-xl border border-slate-200 p-4"
@@ -487,11 +558,22 @@ export function LeadCalls({
         <button
           type="button"
           onClick={refresh}
-          className="text-xs font-semibold text-blue-700"
+          disabled={refreshing || !!callbackStarting}
+          className="text-xs font-semibold text-blue-700 disabled:opacity-50"
         >
-          Refresh calls
+          {refreshing ? "Refreshing…" : "Refresh calls"}
         </button>
       </div>
+      <p role="status" aria-live="polite" className="mt-2 text-xs text-slate-500">
+        {refreshing ? "Checking call history and the phone provider…" : refreshNotice}
+      </p>
+      {callbackConfig?.callback_ready && (
+        <p className="mt-2 text-xs text-slate-600">
+          Call back rings the business mobile ending {callbackConfig.callback_mobile_last_four} first.
+          Answer and press 1. The customer sees {formatPhone(callbackConfig.number)}.
+        </p>
+      )}
+      {callbackNotice && <p role="status" className="mt-2 text-sm text-blue-800">{callbackNotice}</p>}
       {!calls.length && !error && (
         <p className="mt-2 text-xs text-slate-500">
           No calls recorded through this workspace yet.
@@ -503,12 +585,24 @@ export function LeadCalls({
             key={c.id}
             className="rounded-lg border border-slate-100 p-3 text-xs"
           >
+            <CallNumber
+              number={c.direction === "inbound" ? c.from_number : c.to_number}
+              incoming={c.direction === "inbound"}
+            />
+            {callbackConfig?.callback_ready && /^\+[1-9][0-9]{7,14}$/.test(c.direction === "inbound" ? c.from_number : c.to_number) && (
+              <button type="button" onClick={() => callBack(c.id)}
+                disabled={!!callbackStarting || refreshing || callbackActive}
+                aria-label={`Call back ${formatPhone(c.direction === "inbound" ? c.from_number : c.to_number)} using business number`}
+                className="mb-2 block rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                {callbackStarting === c.id ? "Starting callback…" : "Call back"}
+              </button>
+            )}
             <span>
               {c.direction === "inbound" ? "Incoming" : "Outgoing"} ·{" "}
-              {c.status.replaceAll("-", " ")}
+              {c.status === "in-progress" ? "Connected (provider status)" : c.status.replaceAll("-", " ")}
               {c.duration != null ? ` · ${c.duration}s` : ""}
             </span>
-            <span className="text-slate-500">
+            <span className="mt-1 block text-slate-500">
               {new Date(c.created_at).toLocaleString()}
             </span>
             {c.recordings?.map(r=><CallRecording key={r.id} recording={r} clientId={clientId} inquiryId={inquiryId}/>)}
@@ -521,6 +615,34 @@ export function LeadCalls({
         </p>
       )}
     </section>
+  );
+}
+
+function CallNumber({number, incoming}: {number?: string; incoming: boolean}) {
+  const [copyStatus, setCopyStatus] = useState("");
+  const valid = !!number && /^\+[1-9][0-9]{7,14}$/.test(number);
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="text-sm font-semibold text-slate-900">
+        {incoming ? "Caller: " : "Called: "}
+        {valid ? formatPhone(number) : "Number unavailable"}
+      </span>
+      {valid && (
+        <button type="button" className="text-xs font-semibold text-blue-700"
+          aria-label={`Copy ${formatPhone(number)}`}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(number);
+              setCopyStatus("Number copied");
+            } catch {
+              setCopyStatus("Could not copy. Select and copy the number above.");
+            }
+          }}>
+          Copy number
+        </button>
+      )}
+      <span role="status" aria-live="polite" className="text-xs text-slate-500">{copyStatus}</span>
+    </div>
   );
 }
 

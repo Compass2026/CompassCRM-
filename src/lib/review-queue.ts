@@ -191,10 +191,25 @@ export function proposeTimes(items: QueueItem[], today: string): Map<string, str
     );
   const out = new Map<string, string>();
   const tomorrow = addDays(today, 1);
+  // Reserve exact future weekdays first. A late draft, a weekend slot or
+  // a collision must never push another post off its own open planned day.
+  const pending: QueueItem[] = [];
   for (const i of open) {
     const dest = i.destination_key ?? i.id;
+    const day = i.planned_date;
+    if (!day || day < tomorrow || isWeekend(day) || taken.get(dest)?.has(day)) {
+      pending.push(i);
+      continue;
+    }
+    take(dest, day);
+    out.set(i.id, centralInstant(day));
+  }
+  for (const i of pending) {
+    const dest = i.destination_key ?? i.id;
     let day = i.planned_date && i.planned_date >= tomorrow ? i.planned_date : tomorrow;
-    for (let n = 0; n < 60 && (isWeekend(day) || taken.get(dest)?.has(day)); n++) day = addDays(day, 1);
+    // Every occupied day is in a finite set. A fixed cutoff could return a
+    // weekend or an occupied day for a destination with a large backlog.
+    while (isWeekend(day) || taken.get(dest)?.has(day)) day = addDays(day, 1);
     take(dest, day);
     out.set(i.id, centralInstant(day));
   }

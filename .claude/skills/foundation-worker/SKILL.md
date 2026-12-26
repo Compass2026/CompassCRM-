@@ -309,7 +309,13 @@ where mc.status = 'open' and t.status <> 'done' and c.status = 'active'
 order by mc.period, c.name;
 ```
 
-- **Weekly blog post** — an open `blog_post` task (created and fired on
+- **Weekly blog post**: For Ginger Huff Interiors and all BHG programs,
+  use only `scripts/weekly-blog-pilot.sql` and the writing pass in
+  `docs/weekly-blog-pilot.md`. Read both before selection. Run the pilot
+  selector on weekly fires and daily sweeps within the existing client
+  limit. Work every eligible blog task for that client serially, then
+  continue any eligible weekly social work. Keep each brand site separate.
+  The following selector is for other clients only (created and fired on
   Wednesdays; one per active client per week while the agreement's
   `blog_posts` allocation has room):
 
@@ -319,6 +325,8 @@ from tasks t
 join clients c on c.id = t.client_id
 left join sites s on s.client_id = c.id
 where t.key = 'blog_post' and t.status <> 'done' and c.status in ('active', 'launching')
+  and lower(regexp_replace(split_part(coalesce(c.website_url,''),'/',3),'^www\.','','i'))
+      not in ('gingerhuffinteriors.com','bhgsafety.com')
   -- a draft already written (in review, rejected, …) waits for a person
   and not exists (select 1 from content_drafts d where d.source_task_id = t.id and d.status <> 'requested')
 order by t.due_date, c.name;
@@ -375,7 +383,7 @@ Order within a client: Foundation → Website → SEO → Reporting → Website
 updates → Blog post → Weekly social slot → Authority draft request → Content
 draft request. A payload naming "Website updates", "Weekly blog post",
 "Weekly drafts", "Authority draft request" or "Content draft request" points
-at those units. A `Weekly drafts` fire may carry several social slot tasks
+at those units. A `Weekly drafts` fire may carry several pilot blog tasks and social slot tasks
 for the client: work them all in that run, one after another.
 
 Runs are started by the CRM (`worker_fires` records why — a client created, a
@@ -677,14 +685,19 @@ the archive and the push are always curl with these two headers.
 curl -sS -X POST https://iokcopiyzajigvhwexhe.supabase.co/functions/v1/site-push \
   -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "x-cron-secret: $CRON" \
   -H "Content-Type: application/json" --data '{"client_id": "<client_id>", "version": true}'
-# must answer {"version": 11, "features": [... "content_entry_boundary",
+# must answer {"version": 11 or higher, "features": [... "content_entry_boundary",
 #              "native_git_deploy" ...]}; anything else (400, no version,
 # version < 11) is the OLD function. Below 11 site-push creates its own
 # Vercel deployment on top of the one Vercel's Git integration already
 # makes, so every push deploys twice — stop and tell Tom rather than
 # pushing. From 11 the push itself is what deploys: site-push finds
 # Vercel's deployment by commit SHA and reports it, and a `not_found`
-# means the commit is pushed but Vercel never deployed it.
+# means the commit is pushed but Vercel never deployed it. From 12
+# ("explicit_release"), a site with content_paths.vercel_deploy =
+# "explicit" (its Vercel project is not Git-linked; Show Me Electrical)
+# gets one deployment from site-push itself, for a content entry only and
+# only while production serves the branch head; anything else there is
+# refused before the push (release code through the site's deployment plan).
 ```
 
 **0. Work mode decides the shape of the stage** (`sites.work_mode`; set at
@@ -1897,6 +1910,13 @@ website rebuild." So:
 
 ### Weekly blog post (PB7, weekly — the `blog_post` task)
 
+Apply the editorial standard in `docs/weekly-blog-pilot.md` to weekly
+blogs for every client before submission. Revise weak copy in the same
+brief, check it again and report remaining issues for editorial review.
+
+For the two pilot clients, apply `docs/weekly-blog-pilot.md` per eligible
+task. The single-post limit below applies only to the legacy selection.
+
 One post per client per week, within the agreement's `blog_posts`
 allocation: `create_weekly_blog_tasks()` (0062) opens the task only while
 the month has room and logs every skip in `automation_entitlement_log`, so
@@ -1933,7 +1953,10 @@ the brand voice (`get_brand_profile`), sourced facts only.
    Then **claim** it: `select content_draft_claim('<draft_id>',
    'worker-routine');` — `claimed: false` (`claimed_by_other`: someone else
    is writing this week's post; `draft_not_open`: it is already written)
-   → stop without writing and report it.
+   → stop without writing and report it. A `409 open_refused` whose message
+   starts `draft_superseded:` (or `draft_status: superseded`) means a
+   teammate retired the request as a duplicate (20261120210000): it is
+   terminal and its task is closed — never redraft, reopen or re-request it.
 3. **Write it** exactly as the *Content draft request* playbook below does
    (brief → write → check → submit with `"claimant": "worker-routine"`, the
    same rules and stops, `409 claimed_by_other` included), for this
@@ -1942,9 +1965,13 @@ the brand voice (`get_brand_profile`), sourced facts only.
    to the site is a person's step after approval (Copy / Download Markdown
    on the draft page).
 
-One post, then stop. The next task arrives next Wednesday.
+Pilot: continue with the next eligible task. Otherwise stop after one post.
 
 ### Weekly social slot (PB7, weekly — the `social_slot:<plan item>` task)
+
+Apply the editorial standard in `docs/weekly-blog-pilot.md` to each
+Facebook and Business Profile draft before submission. Respect the
+channel rules, existing retry limits and all review requirements.
 
 The delivery standard plans each site's Facebook and Business Profile posts
 (weekly 5 + 5 under the current standard; the monthly 8 + 8 is superseded). Every Wednesday `create_weekly_blog_tasks()` queues one task per

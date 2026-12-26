@@ -46,10 +46,10 @@ import { buildPlaceIndex } from "../authority/urls.ts";
 export const MAX_CLAIMS = 2;
 export const KEYWORD_MAX_EXACT_USES = 1;
 // Compass's own quality range for a Business Profile post (Sept 25 2026):
-// at least 300, aim for about 450–700, normally no more than 900. Google's
+// 300 is advisory. Prefer 450–700 when useful, with a maximum of 900. Google's
 // limit (GBP_SUMMARY_MAX, 1500) is the channel's hard maximum, separately.
 export const GBP_RULES = { min_chars: 300, preferred_min_chars: 450, preferred_max_chars: 700, max_chars: 900, lead_chars: 100 } as const;
-// Facebook (Oct 11 2026): the same quality floor in spirit, a little more
+// Facebook (Oct 11 2026): the same advisory length check, a little more
 // room. FACEBOOK_MAX_CHARS is Facebook's own limit, separately.
 export const FACEBOOK_RULES = { min_chars: 200, preferred_min_chars: 350, preferred_max_chars: 800, max_chars: 1200, lead_chars: 120 } as const;
 

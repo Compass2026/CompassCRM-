@@ -75,6 +75,28 @@ test("an uploaded graphic: inventory of that one asset, then hash bound to the m
   assert.equal(calls.record[0].measured_by, "source-assets/3");
 });
 
+test("scoped recording works above the 60-asset cap for both photos and editorial graphics", async () => {
+  const rows = Array.from({ length: 80 }, (_, i) => row({
+    id: `00000000-0000-4000-8000-${String(i + 100).padStart(12, "0")}`,
+    kind: i % 2 === 0 ? "photo" : "social_post",
+    label: i % 2 === 0 ? `Website photo ${i}` : `Editorial graphic ${i}`,
+    storage_path: `${CLIENT}/large-library-${i}.png`,
+  }));
+  const files = Object.fromEntries(rows.map((r, i) => [r.storage_path, png(1920, 1080, i)]));
+  const { call, calls } = setup({ rows, files });
+  // Old unscoped inventory is still limited, and does not read stored bytes.
+  assert.equal((await call({ mode: "inventory", client_id: CLIENT })).status, 413);
+  assert.deepEqual(calls.read, []);
+  for (const index of [72, 73]) {
+    const asset = rows[index];
+    const out = await recordStoredAssetHash(call, CLIENT, asset.id);
+    assert.deepEqual([out.ok, out.status, out.content_hash], [true, "hashed", hex(files[asset.storage_path])]);
+  }
+  assert.deepEqual(calls.read, [rows[72].storage_path, rows[72].storage_path, rows[73].storage_path, rows[73].storage_path]);
+  assert.deepEqual(calls.record.map((r) => r.asset_id), [rows[72].id, rows[73].id]);
+  assert.equal(rows.filter((r) => r.content_hash !== null).length, 2);
+});
+
 test("running it again is unchanged and writes nothing", async () => {
   const bytes = png(1920, 1080);
   const rows = [row({ content_hash: hex(bytes) })];
