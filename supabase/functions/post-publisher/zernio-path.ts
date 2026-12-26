@@ -1,3 +1,4 @@
+import {flagPost} from "./store.ts";
 // The publisher's path through Zernio, shared by every channel it carries
 // (docs/zernio-publisher.md): Facebook (facebook-path.ts) and the Business
 // Profile (gbp-path.ts). The handler owns the tick; this owns what happens to
@@ -25,6 +26,8 @@
 // Also the shared no-write preflight. Each channel adds its own read-only
 // verification and binding (accounts, Pages, locations).
 
+import { providerConflict } from "./authority-queue.ts";
+import { reelProblem } from "./reel.ts";
 import { MAX_ATTEMPTS, nextRetryAt, STUCK_AFTER_MINUTES } from "./channel.ts";
 import {
   chicago, generationOf, idempotencyKey, interpretCreate, interpretPost, mediaOf, PENDING_TOO_LONG_HOURS, planSend, sameContent, sha256Hex, sniffImage,
@@ -133,7 +136,7 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
   // A block the post already sits on is not logged again every tick.
   const blockOnce = async (p: PostRow, mode: Mode, detail: string, task_id: string | null = null) => {
     const last = await store.latestRun(p.id);
-    if (last?.outcome === "blocked" && last.detail === detail) { ctx.note(p.id, "blocked", detail); return; }
+    if (last?.outcome === "blocked" && last.detail === detail && (last.task_id ?? null) === task_id) { ctx.note(p.id, "blocked", detail); return; }
     await zrun(p, mode, { outcome: "blocked", detail, task_id });
   };
 
@@ -151,6 +154,11 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     const hash = await sha256Hex(d.bytes);
     if (hash !== ref.content_hash) {
       return { problem: `The stored image is not the one approved (sha256 ${hash.slice(0, 12)}…, approved ${ref.content_hash.slice(0, 12)}…).`, fix: true };
+    }
+    if (ref.kind === "reel") {
+      const problem = ch.platform === "facebook" ? reelProblem(d.bytes) : "Reels require Facebook.";
+      if (problem) return { problem, fix: true };
+      return { ref, bytes: d.bytes, type: "video/mp4", hash };
     }
     const type = sniffImage(d.bytes);
     const problem = ch.imageProblem(d.bytes, type);
@@ -183,6 +191,8 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     }
     const snap = (p.approved_snapshot ?? {}) as Snap;
     const problems = ch.problems(snap);
+    if (snap.reel && (snap.reel.id !== p.id || snap.reel.storage_path !== `${p.client_id}/${p.id}/${snap.reel.content_hash}.mp4`))
+      problems.push({ message: "Reel belongs to another post." });
     if (problems.length) {
       await fixPost(p, mode, `Not publishable as approved: ${problems.map((x) => x.message).join(" ")}`);
       return null;
@@ -204,6 +214,13 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     if (!z) {
       await blockOnce(p, mode, keyBlock!, await connectTask(p.client_id, keyBlock!));
       return null;
+    }
+    if (snap.authority_day) {
+      const conflict = await providerConflict(z,binding!,snap.authority_day,p.external_post_id ?? (await store.zernioRuns(p.id)).find(r=>r.provider_post_id)?.provider_post_id);
+      if (conflict) {
+        await blockOnce(p, mode, conflict, await flagPost(store,p,conflict));
+        return null;
+      }
     }
     let media: Media | null = null;
     const ref = mediaOf(snap)[0];
@@ -275,6 +292,10 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     const account = target.target_account_id;
     const m = ch.match(ch.target(g.binding));
     const key = idempotencyKey(p.publish_key!, generation);
+    if (g.snap.authority_day && !(await store.authoritySendAllowed(p.id, p.publish_key!))) {
+      await needsPerson(p, mode, "Delivery held after claim. Check approval, destination and emergency controls before resuming.");
+      return;
+    }
     const body = ch.body(g.snap, g.binding, mediaUrl);
     await zrun(p, mode, { outcome: "uncertain", detail: "Sent to Zernio; waiting for its answer.", request_key: key, provider_media_url: mediaUrl, ...target });
     const a = await g.z.createPost(body, key);
@@ -337,7 +358,8 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     if (!c.ok) {
       if (c.error) {
         await store.recheck(p.id);
-        await zrun(p, mode, { outcome: "lapsed", detail: c.error });
+        if (p.approved_snapshot?.authority_day) await blockOnce(p,mode,"Claim refused: "+c.error,await flagPost(store,p,c.error+" Close the task after reconciliation to resume."));
+        else await zrun(p,mode,{outcome:"lapsed",detail:c.error,task_id:await flagPost(store,p,c.error)});
       }
       return false;
     }
@@ -384,6 +406,8 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     const bp = ch.bindingProblems({ client_id: p.client_id, platform: p.platform, social_account_id: snap.social_account_id ?? null }, binding);
     if (bp.length) return bp.join(" ");
     const problems = ch.problems(snap);
+    if (snap.reel && (snap.reel.id !== p.id || snap.reel.storage_path !== `${p.client_id}/${p.id}/${snap.reel.content_hash}.mp4`))
+      problems.push({ message: "Reel belongs to another post." });
     if (problems.length) return `Not publishable as approved: ${problems.map((x) => x.message).join(" ")}`;
     const prior = ch.priorExecution ? await ch.priorExecution(p) : null;
     if (prior) return prior;
@@ -398,70 +422,80 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
   // rescheduled on the shared backoff.
   async function sweep() {
     for (const p of await ch.publishing()) {
-      if (!piloted(p.client_id) || !p.publish_key || !(await ch.owns(p))) continue;
-      const snap = (p.approved_snapshot ?? {}) as Snap;
-      const binding = await accountOf(snap.social_account_id);
-      const runs = await store.zernioRuns(p.id);
-      // Where this approval's requests went. A bound destination must match
-      // it (drift goes to a person); with the binding gone, an accepted post
-      // is still read back at the destination its request recorded.
-      const recorded = [...runs].reverse().find((r) => generationOf(r.request_key, p.publish_key!) !== null && r.target_account_id);
-      const bound = binding?.publish_account_id ? ch.target(binding) : null;
-      const dest: Dest | null = bound ?? (recorded ? { accountId: recorded.target_account_id!, locationId: recorded.target_location_id ?? null } : null);
-      if (!dest) continue;
-      const target = fieldsOf(dest);
-      const account = dest.accountId;
-      const m = ch.match(dest);
-      const stale = !p.last_attempt_at || Date.parse(p.last_attempt_at) <= at.getTime() - STUCK_AFTER_MINUTES * 60_000;
-      if (bound) {
-        const drift = targetDrift(runs, p.publish_key, bound);
-        if (drift) { await needsPerson(p, "sweep", drift); continue; }
-      }
-      const plan = planSend(runs, p.publish_key, at);
-      const z = await ensureZernio();
-      if (!z) continue;
-      if (plan.kind === "check") {
-        // Reading back a post Zernio already accepted is always allowed.
-        const r = await z.getPost(plan.postId);
-        if (r.status === 404) { await needsPerson(p, "sweep", `Zernio no longer finds post ${plan.postId}.`); continue; }
-        if (!r.ok) continue; // read again next tick
-        const state = interpretPost((r.json as { post?: ZPost } | null)?.post, account, m);
-        if (state.state === "pending") {
-          const since = runs.find((x) => x.provider_post_id === plan.postId)?.created_at ?? p.last_attempt_at ?? at.toISOString();
-          if (at.getTime() - Date.parse(since) > PENDING_TOO_LONG_HOURS * 3_600_000) {
-            await needsPerson(p, "sweep", `Zernio has had post ${plan.postId} pending (${state.zernioStatus}) for over ${PENDING_TOO_LONG_HOURS} hours.`);
+      try {
+        if (!piloted(p.client_id) || !p.publish_key || !(await ch.owns(p))) continue;
+        const snap = (p.approved_snapshot ?? {}) as Snap;
+        const binding = await accountOf(snap.social_account_id);
+        const runs = await store.zernioRuns(p.id);
+        // Where this approval's requests went. A bound destination must match
+        // it (drift goes to a person); with the binding gone, an accepted post
+        // is still read back at the destination its request recorded.
+        const recorded = [...runs].reverse().find((r) => generationOf(r.request_key, p.publish_key!) !== null && r.target_account_id);
+        const bound = binding?.publish_account_id ? ch.target(binding) : null;
+        const dest: Dest | null = bound ?? (recorded ? { accountId: recorded.target_account_id!, locationId: recorded.target_location_id ?? null } : null);
+        if (!dest) continue;
+        const target = fieldsOf(dest);
+        const account = dest.accountId;
+        const m = ch.match(dest);
+        const stale = !p.last_attempt_at || Date.parse(p.last_attempt_at) <= at.getTime() - STUCK_AFTER_MINUTES * 60_000;
+        if (bound) {
+          const drift = targetDrift(runs, p.publish_key, bound);
+          if (drift) { await needsPerson(p, "sweep", drift); continue; }
+        }
+        const plan = planSend(runs, p.publish_key, at);
+        const z = await ensureZernio();
+        if (!z) continue;
+        if (plan.kind === "check") {
+          // Reading back a post Zernio already accepted is always allowed.
+          const r = await z.getPost(plan.postId);
+          if (r.status === 404) { await needsPerson(p, "sweep", `Zernio no longer finds post ${plan.postId}.`); continue; }
+          if (!r.ok) continue; // read again next tick
+          const state = interpretPost((r.json as { post?: ZPost } | null)?.post, account, m);
+          if (state.state === "pending") {
+            const since = runs.find((x) => x.provider_post_id === plan.postId)?.created_at ?? p.last_attempt_at ?? at.toISOString();
+            if (at.getTime() - Date.parse(since) > PENDING_TOO_LONG_HOURS * 3_600_000) {
+              await needsPerson(p, "sweep", `Zernio has had post ${plan.postId} pending (${state.zernioStatus}) for over ${PENDING_TOO_LONG_HOURS} hours.`);
+            }
+            continue;
           }
+          await applyState(p, "sweep", plan.postId, state, { key: idempotencyKey(p.publish_key, plan.generation), target, prefix: "Checked in Zernio:" });
           continue;
         }
-        await applyState(p, "sweep", plan.postId, state, { key: idempotencyKey(p.publish_key, plan.generation), target, prefix: "Checked in Zernio:" });
-        continue;
+        if (!stale) continue;
+        if (plan.kind === "person") { await needsPerson(p, "sweep", plan.detail); continue; }
+        if (!plan.sameKey) {
+          // Claimed, but nothing reached Zernio's create (the run was cut off before the request).
+          await failure(p, "sweep", { detail: "The last attempt stopped before anything was sent to Zernio. Safe to retry.", transient: true, target });
+          continue;
+        }
+        // A re-send may be the first create that succeeds, so every write gate
+        // is checked again first. A closed gate sends nothing; the post stays
+        // publishing with its key, body and image link on record, and goes out
+        // with the same key once the gate opens (inside Zernio's window).
+        const closed = await resendProblem(p, snap, binding);
+        if (closed) { await blockOnce(p, "sweep", `Not sent again: ${closed} The earlier request stays on record and is re-sent with the same key once this is fixed.`); continue; }
+        const hasImage = mediaOf(snap).length > 0;
+        if (hasImage && !plan.mediaUrl) { await needsPerson(p, "sweep", "An earlier request has no answer and its image link was not recorded; a re-send could differ."); continue; }
+        await send(p, "sweep", { snap, binding: binding!, z }, plan.generation, plan.mediaUrl);
+      } catch {
+        // Do not mask a retryable failure with a new terminal run.
+        await flagPost(store, p, "Publisher error on this item. Check the last attempt before retrying.").catch(() => null);
       }
-      if (!stale) continue;
-      if (plan.kind === "person") { await needsPerson(p, "sweep", plan.detail); continue; }
-      if (!plan.sameKey) {
-        // Claimed, but nothing reached Zernio's create (the run was cut off before the request).
-        await failure(p, "sweep", { detail: "The last attempt stopped before anything was sent to Zernio. Safe to retry.", transient: true, target });
-        continue;
-      }
-      // A re-send may be the first create that succeeds, so every write gate
-      // is checked again first. A closed gate sends nothing; the post stays
-      // publishing with its key, body and image link on record, and goes out
-      // with the same key once the gate opens (inside Zernio's window).
-      const closed = await resendProblem(p, snap, binding);
-      if (closed) { await blockOnce(p, "sweep", `Not sent again: ${closed} The earlier request stays on record and is re-sent with the same key once this is fixed.`); continue; }
-      const hasImage = mediaOf(snap).length > 0;
-      if (hasImage && !plan.mediaUrl) { await needsPerson(p, "sweep", "An earlier request has no answer and its image link was not recorded; a re-send could differ."); continue; }
-      await send(p, "sweep", { snap, binding: binding!, z }, plan.generation, plan.mediaUrl);
     }
 
     for (const p of await ch.failed()) {
-      if (!piloted(p.client_id) || !p.last_attempt_at || !(await ch.owns(p))) continue;
-      const last = await store.latestRun(p.id);
-      if (!last || last.outcome !== "failed" || !last.transient) continue;
-      const due = nextRetryAt(p.last_attempt_at, p.publish_attempts);
-      if (!due || due > at) continue;
-      if (await store.retry(p.id)) {
-        await zrun(p, "retry", { outcome: "retry_scheduled", detail: `Attempt ${p.publish_attempts + 1} of ${MAX_ATTEMPTS}` });
+      try {
+        if (!piloted(p.client_id) || !p.last_attempt_at || !(await ch.owns(p))) continue;
+        const last = await store.latestRun(p.id);
+        if (!last || last.outcome !== "failed" || !last.transient) continue;
+        const due = nextRetryAt(p.last_attempt_at, p.publish_attempts);
+        if (!due || due > at) continue;
+        if (await store.retry(p.id)) {
+          await zrun(p, "retry", { outcome: "retry_scheduled", detail: `Attempt ${p.publish_attempts + 1} of ${MAX_ATTEMPTS}` });
+        }
+      } catch {
+        // Do not mask a retryable failure with a new terminal run.
+        await flagPost(store, p, "Publisher error on this item. Check the last attempt before retrying.").catch(() => null);
       }
     }
   }
@@ -513,6 +547,8 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     check("publisher switch on", ctx.settings.enabled, ctx.settings.enabled ? undefined : "off — nothing would be sent");
     check("client on the pilot list", piloted(clientId));
     const problems = ch.problems(snap);
+    if (snap.reel && (!post || snap.reel.id !== post.id || snap.reel.storage_path !== `${post.client_id}/${post.id}/${snap.reel.content_hash}.mp4`))
+      problems.push({ message: "Reel belongs to another post." });
     check(`content publishable on ${ch.label} as approved`, problems.length === 0, problems.map((x) => x.message).join(" ") || undefined);
     const binding = await accountOf(snap.social_account_id);
     const bp = ch.bindingProblems({ client_id: clientId, platform, social_account_id: snap.social_account_id ?? null }, binding);
@@ -530,6 +566,10 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     let live: Record<string, unknown> | null = null;
     if (z && binding?.publish_account_id) live = await ch.live(z, binding, check);
 
+    if (snap.authority_day && binding && z) {
+      const conflict = await providerConflict(z,binding,snap.authority_day,post?.external_post_id);
+      check("Zernio day is clear", !conflict, conflict ?? undefined);
+    }
     let media: Record<string, unknown> | null = null;
     const ref = mediaOf(snap)[0];
     if (ref) {

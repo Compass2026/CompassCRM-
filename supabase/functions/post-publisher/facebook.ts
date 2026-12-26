@@ -4,7 +4,7 @@
 //
 // Everything is built from the post's approved snapshot (0045) and the
 // account's explicit binding — never from the live row, never from a search
-// of Zernio. v1 is Facebook feed posts only: text, or text with one image.
+// of Zernio. The Reel flag is part of the approved snapshot.
 
 import type { Snapshot } from "./channel.ts";
 
@@ -17,6 +17,8 @@ export const IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image
 export const PENDING_TOO_LONG_HOURS = 24;
 
 export type FacebookSnapshot = Snapshot & {
+  authority_day?: string;
+  reel?: { id: string; storage_path: string; content_hash: string };
   social_account_id?: string | null;
   creative?: { id: string; content_hash: string | null; storage_path: string | null; mime_type?: string | null; sort_order?: number }[];
 };
@@ -38,12 +40,13 @@ export type Binding = {
 
 // The one image a v1 post may carry: a brand asset or a Creative Engine asset
 // from the approved snapshot, with the hash it was approved with.
-export type MediaRef = { kind: "brand" | "creative"; id: string; bucket: "brand-assets" | "creative-assets"; storage_path: string; content_hash: string };
+export type MediaRef = { kind: "brand" | "creative" | "reel"; id: string; bucket: "brand-assets" | "creative-assets" | "authority-reels"; storage_path: string; content_hash: string };
 
 export type FbProblem = { code: string; message: string };
 
 export function mediaOf(s: FacebookSnapshot): MediaRef[] {
   const out: MediaRef[] = [];
+  if (s.reel) out.push({ ...s.reel, kind: "reel", bucket: "authority-reels" });
   for (const a of s.assets ?? []) {
     out.push({ kind: "brand", id: a.id, bucket: "brand-assets", storage_path: a.storage_path ?? "", content_hash: a.content_hash ?? "" });
   }
@@ -65,7 +68,8 @@ export function facebookProblems(s: FacebookSnapshot): FbProblem[] {
   if (s.cta_type) add("cta", "Facebook posts carry no Business Profile button; reopen the post and clear the button.");
   if (!s.social_account_id) add("no_account", "The post names no Facebook Page; reopen it and attach the client's Page.");
   const media = mediaOf(s);
-  if (media.length > 1) add("too_many_images", "v1 publishes one image at most; remove the others.");
+  if (s.reel && !s.reel.storage_path?.endsWith(`/${s.reel.id}/${s.reel.content_hash}.mp4`)) add("reel_path", "Invalid Reel path.");
+  if (media.length > 1) add("too_many_images", "Attach one image at most, or a single Reel without an image.");
   for (const m of media.slice(0, 1)) {
     if (!m.storage_path) add("image_unstored", "The image has no stored file.");
     if (!/^[0-9a-f]{64}$/.test(m.content_hash)) add("image_unhashed", "The image has no recorded hash to check it against.");
@@ -100,8 +104,8 @@ export function idempotencyKey(publishKey: string, generation: number): string {
 
 export type CreateBody = {
   content: string;
-  platforms: { platform: "facebook"; accountId: string; platformSpecificData: { pageId: string } }[];
-  mediaItems?: { type: "image"; url: string }[];
+  platforms: { platform: "facebook"; accountId: string; platformSpecificData: { pageId: string; contentType?: "reel" } }[];
+  mediaItems?: { type: "image" | "video"; url: string }[];
   publishNow: true;
 };
 
@@ -113,7 +117,11 @@ export function buildCreateBody(s: FacebookSnapshot, b: Binding, imageUrl: strin
     platforms: [{ platform: "facebook", accountId: b.publish_account_id!, platformSpecificData: { pageId: b.publish_page_id! } }],
     publishNow: true,
   };
-  if (imageUrl) body.mediaItems = [{ type: "image", url: imageUrl }];
+  if (s.reel) {
+    if (!imageUrl) throw new Error("Cannot send a Reel without approved video.");
+    body.platforms[0].platformSpecificData.contentType = "reel";
+  }
+  if (imageUrl) body.mediaItems = [{ type: s.reel ? "video" : "image", url: imageUrl }];
   return body;
 }
 

@@ -47,6 +47,13 @@ const sql = (q) => execFileSync("/bin/sh", ["-c", `${PSQL_ADMIN} -c "$Q"`], { en
 const unexpected = [];
 const gateway = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
+  // The browser calls PostgREST directly for package changes.
+  if (req.headers.origin === base) {
+    res.setHeader("Access-Control-Allow-Origin", base);
+    res.setHeader("Access-Control-Allow-Headers", "authorization,apikey,content-type,x-client-info,prefer,content-profile,accept-profile");
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+    if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
+  }
   const bearer = (req.headers.authorization ?? "").replace(/^Bearer /, "");
   const chunks = [];
   for await (const c of req) chunks.push(c);
@@ -211,6 +218,34 @@ try {
   assert.match(await packageCard.innerText(), /1 webpage refresh per month/);
   assert.equal(sql(`select count(*) from plans where client_id = '${created}'`), "0");
   ok("New full-service client has one operational package on both pages and no billing agreement");
+
+  const change = async (action, index) => {
+    const details = packageCard.locator("details").first();
+    await details.locator("summary").click();
+    await details.locator("form select").first().selectOption(action);
+    if (action === "assign") await details.locator("[name=code]").selectOption("social_only");
+    if (action === "exception") await details.locator("[name=blogs]").fill("1");
+    await details.locator("[name=reason]").fill("Fictional scope test " + index);
+    await details.locator("[type=checkbox]").check();
+    await details.locator("button").click();
+    await details.locator("[role=status]").filter({hasText:/./}).waitFor();
+    assert.match(await details.locator("[role=status]").innerText(), /Change recorded/);
+    await page.reload({waitUntil:"networkidle"});
+    assert.equal(sql(`select count(*) from authority_package_history where client_id='${created}' and actor is not null`),String(index));
+  };
+  await change("assign",1);
+  assert.match(await packageCard.innerText(), /0 blogs/);
+  await change("exception",2);
+  assert.match(await packageCard.innerText(), /1 blogs/);
+  await change("pause",3);
+  assert.match(await packageCard.innerText(),/Paused/);
+  await change("resume",4);
+  await change("stop",5);
+  assert.match(await packageCard.innerText(),/Emergency stop/);
+  await change("clear_stop",6);
+  assert.match(await packageCard.innerText(),/Paused/);
+  assert.equal(sql(`select count(*) from plans where client_id='${created}'`),"0");
+  ok("Package actions and emergency controls record each admin and reason");
 
   // ── Exclusion and phone width ────────────────────────────────────────
   await page.goto(`${base}/clients/${W}/onboarding`, { waitUntil: "networkidle" });

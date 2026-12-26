@@ -1,3 +1,4 @@
+import { AuthorityExtraReview } from "@/components/authority-extra-review";
 import { createHash } from "node:crypto";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -555,6 +556,7 @@ export default async function PostPage({ params }: { params: Promise<{ clientId:
             Review task: <Link href={`/tasks/${task.id}`} className="underline">{task.title}</Link> ({task.status})
           </p>
         )}
+        {actions.includes("approve") && <AuthorityExtraReview kind="social" item={postId} />}
         <div className="flex flex-wrap items-start gap-3">
           {actions.includes("submit") && (
             <PostStepButton action={submitPostAction.bind(null, clientId, postId)} label="Submit for review" />

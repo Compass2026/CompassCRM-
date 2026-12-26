@@ -83,6 +83,10 @@ psql_as postgres -d sandbox -f "$ROOT/supabase/tests/sandbox/fixtures.sql" -o /d
 # Legacy suites run with the recorded core-keyword exception for their fictional
 # clients; the two core suites disable it and test the strict rule.
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/core_keyword_legacy_exempt.sql" -o /dev/null
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/authority_v3.test.sql" -o /dev/null
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/authority_package_eligibility.test.sql" -o /dev/null
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/authority_shared_listing.test.sql" -o /dev/null
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/authority_alerts.test.sql" -o /dev/null
 # Billing rows for the portal clients while the generic portal checks run
 # (0062's views are portal views too), removed straight after.
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/portal_billing_fixtures.sql" -o /dev/null
@@ -351,7 +355,7 @@ psql_as postgres -d sandbox -f "$ROOT/supabase/tests/sandbox/citations.test.sql"
 # idempotent enrollment, client / site / location isolation, evidence and
 # sign-off rules, the Citation Tracker gate, team-only access (rolled back).
 psql_as postgres -d sandbox -f "$ROOT/supabase/tests/sandbox/authority_service_packages.test.sql"
-psql_as postgres -d sandbox -f "$ROOT/supabase/tests/sandbox/authority_package_holds.test.sql"
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/authority_package_holds.test.sql"
 psql_as postgres -d sandbox -f "$ROOT/supabase/tests/sandbox/client_onboarding.test.sql"
 # 20261029200000: site-program readiness (Gate B / Gate C), read-only: the
 # place matcher and its seed, per-site gates, text-only places, client-wide

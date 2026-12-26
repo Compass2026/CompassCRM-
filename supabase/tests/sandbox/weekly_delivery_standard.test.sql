@@ -51,6 +51,9 @@ set local session_replication_role = replica;
 insert into clients (id, name, status, website_url)
 select wd.id(c), 'WD ' || c, s::client_status, 'https://' || lower(c) || '.example.test'
 from (values ('W1', 'active'), ('W2', 'active'), ('W3', 'active'), ('W4', 'active'), ('W5', 'launching'), ('W6', 'active')) v(c, s);
+-- Match the package normally created by the onboarding trigger.
+insert into client_authority_packages(client_id,source,source_ref)
+select wd.id(c),'owner_directive','WD fixture' from unnest(array['W1','W2','W3','W4','W5','W6']) c;
 insert into brand_boards (client_id, status, approved_on)
 select wd.id(c), 'approved', now() from unnest(array['W1', 'W2', 'W4', 'W5', 'W6']) c;
 insert into services (id, client_id, name, status, page_url)
@@ -167,7 +170,7 @@ select wd.ok('R3 the report is read-only and a preview start week works for a cl
   and (select sum(target) from delivery_week_report(wd.id('W4'), '2026-11-09', '2026-11-09')) = 0
   and (select bool_and(standard = 'monthly') from delivery_week_report(wd.id('W4'), '2026-11-09', '2026-11-09'))
   and (select sum(target) from delivery_week_report(wd.id('W4'), '2026-11-09', '2026-11-09', '2026-11-04')) = 13
-  and (select bool_and(standard = 'preview v2') from delivery_week_report(wd.id('W4'), '2026-11-09', '2026-11-09', '2026-11-04'))
+  and (select bool_and(standard = 'preview v3') from delivery_week_report(wd.id('W4'), '2026-11-09', '2026-11-09', '2026-11-04'))
   and (select sum(v1_retiring) from delivery_week_report(wd.id('W4'), '2026-11-09', '2026-11-09', '2026-11-04')) = 2);
 
 -- ── Planning: a 5-week month, the month boundary, reconciliation ───────────
