@@ -86,6 +86,7 @@ psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/core_keyword_
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/authority_v3.test.sql" -o /dev/null
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/authority_package_eligibility.test.sql" -o /dev/null
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/authority_shared_listing.test.sql" -o /dev/null
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/gbp_window_pilot.test.sql" -o /dev/null
 # Billing rows for the portal clients while the generic portal checks run
 # (0062's views are portal views too), removed straight after.
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/portal_billing_fixtures.sql" -o /dev/null

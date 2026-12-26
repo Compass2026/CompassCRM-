@@ -10,7 +10,7 @@ type Entry = {
   publishedAt?: string;
   platformSpecificData?: { locationId?: string; pageId?: string };
 };
-type Row = { platforms?: Entry[]; scheduledFor?: string; publishedAt?: string; status?: string };
+type Row = { _id?: string; platforms?: Entry[]; scheduledFor?: string; publishedAt?: string; status?: string };
 type Page = { posts?: Row[]; pagination?: { pages?: number; total?: number; page?: number } };
 const central = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" });
 const unreadable = "Cannot verify the existing Zernio calendar. Reconcile before sending.";
@@ -18,7 +18,23 @@ const unreadable = "Cannot verify the existing Zernio calendar. Reconcile before
 // Independent provider schedules have no Compass publish key. Check the bound
 // destination and Central date before any upload or claim. An ambiguous result
 // never becomes permission to publish. Keep uncertain retry handling separate.
-export async function providerConflict(z: ZernioPublisher, b: Binding, day: string): Promise<string | null> {
+export type PilotWindow = { day: string; due: string; account: string; location: string; receipts: string[] };
+
+export async function pilotConflict(
+  z: ZernioPublisher, b: Binding, slot: PilotWindow | null, now: number,
+): Promise<string | null> {
+  if (!slot || b.platform !== "google_business" || !slot.day || !Array.isArray(slot.receipts) ||
+      slot.account !== b.publish_account_id || slot.location !== b.publish_page_id ||
+      slot.receipts.length > 2 || !slot.receipts.every(id => typeof id === "string" && id.length > 0))
+    return unreadable;
+  const due = Date.parse(slot.due);
+  if (!Number.isFinite(due) || !Number.isFinite(now) || central.format(new Date(due)) !== slot.day ||
+      now < due || now >= due + 30 * 60_000) return "Outside the approved pilot window.";
+  return providerConflict(z, b, slot.day, { ids: slot.receipts, now });
+}
+
+export async function providerConflict(z: ZernioPublisher, b: Binding, day: string,
+  prior?: { ids: string[]; now: number }): Promise<string | null> {
   const time = Date.parse(day + "T00:00:00Z");
   if (
     !Number.isFinite(time) ||
@@ -79,6 +95,12 @@ export async function providerConflict(z: ZernioPublisher, b: Binding, day: stri
           )
         )
           return unreadable;
+        if (prior && !target) return unreadable;
+        if (prior && dates.some(s => Math.abs(Date.parse(s) - prior.now) < 14_400_000))
+          return "Another booking is within four hours of this pilot window.";
+        if (prior && row._id && prior.ids.includes(row._id) && id === b.publish_account_id &&
+            target === b.publish_page_id && entry.status === "published" && entry.publishedAt &&
+            dates.every(s => Date.parse(s) <= prior.now - 14_400_000)) continue;
         if (dates.some((s) => central.format(new Date(s)) === day)) {
           return "A Zernio post already occupies this destination and date. Reconcile the existing post first.";
         }

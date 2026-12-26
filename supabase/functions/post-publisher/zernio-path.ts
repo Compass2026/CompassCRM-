@@ -25,7 +25,7 @@
 // Also the shared no-write preflight. Each channel adds its own read-only
 // verification and binding (accounts, Pages, locations).
 
-import { providerConflict } from "./authority-queue.ts";
+import { pilotConflict, providerConflict } from "./authority-queue.ts";
 import { reelProblem } from "./reel.ts";
 import { MAX_ATTEMPTS, nextRetryAt, STUCK_AFTER_MINUTES } from "./channel.ts";
 import {
@@ -104,6 +104,13 @@ type Media = { ref: MediaRef; bytes: Uint8Array; type: string; hash: string };
 export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
   const { store, at } = ctx;
   const T = ch.texts;
+  // A tag requests stricter handling. Only a private, enabled database
+  // reservation can supply the time, binding and previous delivery receipts.
+  const pilot = (s: Snap) => s.platform === "google_business" &&
+    typeof s.cta_url === "string" && s.cta_url.includes("utm_campaign=gbp30_");
+  async function checkPilot(z: ZernioPublisher, b: Binding, p: PostRow) {
+    return pilotConflict(z, b, await store.pilotReceipts(p.id), at.getTime());
+  }
   const piloted = (clientId: string) => ctx.settings.clients.includes(clientId);
   const postLink = (p: { client_id: string; id: string }) => `/clients/${p.client_id}/social/${p.id}`;
   const accounts = new Map<string, Binding | null>();
@@ -214,6 +221,10 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
       await blockOnce(p, mode, keyBlock!, await connectTask(p.client_id, keyBlock!));
       return null;
     }
+    if (pilot(snap)) {
+      const conflict = await checkPilot(z, binding!, p);
+      if (conflict) { await blockOnce(p, mode, conflict); return null; }
+    }
     if (snap.authority_day) {
       const conflict = await providerConflict(z,binding!,snap.authority_day);
       if (conflict) {
@@ -291,6 +302,11 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     const account = target.target_account_id;
     const m = ch.match(ch.target(g.binding));
     const key = idempotencyKey(p.publish_key!, generation);
+    // Recheck after claim and upload, including a same-key retry.
+    if (pilot(g.snap)) {
+      const problem = await pilotConflict(g.z, g.binding, await store.pilotReceipts(p.id), Date.now());
+      if (problem) { await needsPerson(p, mode, problem, target); return; }
+    }
     const body = ch.body(g.snap, g.binding, mediaUrl);
     await zrun(p, mode, { outcome: "uncertain", detail: "Sent to Zernio; waiting for its answer.", request_key: key, provider_media_url: mediaUrl, ...target });
     const a = await g.z.createPost(body, key);
@@ -550,6 +566,10 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     let live: Record<string, unknown> | null = null;
     if (z && binding?.publish_account_id) live = await ch.live(z, binding, check);
 
+    if (pilot(snap)) {
+      const issue = post && binding && z ? await checkPilot(z, binding, post) : "No reserved window";
+      check("Verified shared listing window", !issue, issue ?? undefined);
+    }
     if (snap.authority_day && binding && z) {
       const conflict = await providerConflict(z,binding,snap.authority_day);
       check("Zernio day is clear", !conflict, conflict ?? undefined);
