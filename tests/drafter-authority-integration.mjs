@@ -1,5 +1,5 @@
 // End to end: the Authority → AI Drafter hand-off (migration 0053 + post-drafter
-// v2) against a real database — the full migration replay behind PostgREST,
+// current handler) against a real database — the full migration replay behind PostgREST,
 // so the function arrives as authenticator + service_role, a teammate as
 // authenticator + authenticated with a team JWT, and the worker's SQL as
 // postgres. The handler and store are the deployed ones; there is no model:
@@ -14,7 +14,7 @@ import http from "node:http";
 import { createHmac, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
-import { createPostDrafter } from "../supabase/functions/post-drafter/handler.ts";
+import { createPostDrafter, HANDLER_VERSION } from "../supabase/functions/post-drafter/handler.ts";
 import { createStore } from "../supabase/functions/post-drafter/store.ts";
 import { buildBrief } from "../supabase/functions/post-drafter/brief.ts";
 import { deriveTarget } from "../supabase/functions/post-drafter/authority.ts";
@@ -172,7 +172,8 @@ try {
 
   // 1. brief / check: target derived from the opportunity; the Drafter's own brief + brief.authority.
   const v = await call({ mode: "version" });
-  assert.equal(v.body.version, 2);
+  assert.equal(v.body.version, HANDLER_VERSION);
+  assert.ok(v.body.features.includes("authority_mode"));
   const b = await call(A("brief"));
   assert.equal(b.status, 200, JSON.stringify(b.body));
   const { data: input } = await service.rpc("client_intelligence_input", { p_client_id: C });

@@ -69,6 +69,7 @@ export default async function ReviewPage({
     <div className="space-y-6" data-review-queue>
       <div className="space-y-1">
         <h1 className="text-xl font-semibold">Review</h1>
+        <Link className="text-sm font-semibold underline" href={clientFilter ? `/review/calendar?client=${clientFilter}` : "/review/calendar"}>Open Authority calendar and Reel review</Link>
         <p className="max-w-3xl text-sm text-muted-foreground">
           Every Facebook and Business Profile post from review to delivery. <strong>Approve &amp; schedule</strong> approves
           the post for the time shown and the publisher sends it then. <strong>Approve only</strong> never schedules or

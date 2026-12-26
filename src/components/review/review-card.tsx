@@ -38,6 +38,16 @@ export function ReviewCard({ item, proposedAt, images }: { item: QueueItem; prop
   const problems = [...(item.grounding_problems ?? []), ...(item.client_hold ? [item.client_hold] : [])];
   const pending = item.pending_changes ?? [];
 
+  if (item.authority_format && item.planned_date) {
+    return <article className="surface space-y-2 p-4" data-review-card={item.id}>
+      <p className="font-semibold">{item.client_name} · {item.authority_format.replaceAll("_", " ")} · {item.planned_date}</p>
+      <p className="text-sm">{item.copy}</p>
+      <Link className="text-sm font-semibold underline" href={`/review/calendar?client=${item.client_id}&from=${item.planned_date}`}>
+        Review media, grade and destination in the Authority calendar
+      </Link>
+    </article>;
+  }
+
   return (
     <article className="surface space-y-3 p-4" data-review-card={item.id} data-card-stage={item.stage}>
       <header className="flex flex-wrap items-start justify-between gap-2">

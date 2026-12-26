@@ -11679,6 +11679,7 @@ export type Database = {
       }
     }
     Views: {
+      social_history_authority_performance: { Row: { brand: string | null; client_id: string; brand_workspace_id: string | null; month: string; authority_format: string; planned: number; failed: number; scheduled: number; measured: number; verified: number; clicks: number | null; views: number | null; reach: number | null; impressions: number | null }; Relationships: [] }
       client_growth_work: { Row: GrowthWork; Relationships: [] }
       portal_growth_work: { Row: GrowthWork; Relationships: [] }
       client_growth_rankings: { Row: GrowthRanking; Relationships: [] }
@@ -13240,6 +13241,8 @@ export type Database = {
       }
     }
     Functions: {
+      authority_calendar: { Args: { p_client: string; p_from: string }; Returns: Json }
+      authority_batch: { Args: { p_client: string; p_action: string; p_items: Json }; Returns: number }
       portal_has_reporting_access: { Args: Record<PropertyKey, never>; Returns: boolean }
       enroll_client_onboarding: {
         Args: { p_client_id: string }

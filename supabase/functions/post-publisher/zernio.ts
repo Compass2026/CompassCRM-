@@ -29,6 +29,7 @@ const ID = "[0-9a-f]{24}";
 const POST_ID = "[0-9A-Za-z_-]{1,64}";
 // method + path → the query parameters it may carry.
 export const ZERNIO_PUBLISH_ALLOWLIST: readonly { method: "GET" | "POST"; path: RegExp; query: readonly string[] }[] = [
+  { method: "GET", path: /^\/v1\/posts$/, query: ["fromDate","toDate","page","limit"] },
   { method: "GET", path: /^\/v1\/accounts$/, query: ["platform", "page", "limit"] },
   { method: "GET", path: new RegExp(`^/v1/accounts/${ID}/facebook-page$`), query: [] },
   { method: "GET", path: new RegExp(`^/v1/accounts/${ID}/gmb-locations$`), query: ["limit"] },
@@ -123,6 +124,8 @@ export function createZernioPublisher(deps: { apiKey: string; fetch: typeof fetc
     // The Business Profile locations the account manages, and its selected one.
     gbpLocations: (accountId: string) => call("GET", `/v1/accounts/${accountId}/gmb-locations`, { query: { limit: 500 } }),
     health: (accountId: string) => call("GET", `/v1/accounts/${accountId}/health`),
+    calendar: (fromDate: string, toDate: string, page: number) =>
+      call("GET", "/v1/posts", { query: { fromDate, toDate, page, limit: 100 } }),
     getPost: (postId: string) => call("GET", `/v1/posts/${postId}`),
     presign: (o: { filename: string; contentType: string; size: number }) => call("POST", "/v1/media/presign", { body: o }),
     createPost: (body: unknown, idempotencyKey: string) =>

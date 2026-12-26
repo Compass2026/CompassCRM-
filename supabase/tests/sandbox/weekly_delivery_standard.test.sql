@@ -167,7 +167,7 @@ select wd.ok('R3 the report is read-only and a preview start week works for a cl
   and (select sum(target) from delivery_week_report(wd.id('W4'), '2026-11-09', '2026-11-09')) = 0
   and (select bool_and(standard = 'monthly') from delivery_week_report(wd.id('W4'), '2026-11-09', '2026-11-09'))
   and (select sum(target) from delivery_week_report(wd.id('W4'), '2026-11-09', '2026-11-09', '2026-11-04')) = 13
-  and (select bool_and(standard = 'preview v2') from delivery_week_report(wd.id('W4'), '2026-11-09', '2026-11-09', '2026-11-04'))
+  and (select bool_and(standard = 'preview v3') from delivery_week_report(wd.id('W4'), '2026-11-09', '2026-11-09', '2026-11-04'))
   and (select sum(v1_retiring) from delivery_week_report(wd.id('W4'), '2026-11-09', '2026-11-09', '2026-11-04')) = 2);
 
 -- ── Planning: a 5-week month, the month boundary, reconciliation ───────────

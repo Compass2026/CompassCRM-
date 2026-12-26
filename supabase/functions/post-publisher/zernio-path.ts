@@ -25,6 +25,8 @@
 // Also the shared no-write preflight. Each channel adds its own read-only
 // verification and binding (accounts, Pages, locations).
 
+import { providerConflict } from "./authority-queue.ts";
+import { reelProblem } from "./reel.ts";
 import { MAX_ATTEMPTS, nextRetryAt, STUCK_AFTER_MINUTES } from "./channel.ts";
 import {
   chicago, generationOf, idempotencyKey, interpretCreate, interpretPost, mediaOf, PENDING_TOO_LONG_HOURS, planSend, sameContent, sha256Hex, sniffImage,
@@ -152,6 +154,11 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     if (hash !== ref.content_hash) {
       return { problem: `The stored image is not the one approved (sha256 ${hash.slice(0, 12)}…, approved ${ref.content_hash.slice(0, 12)}…).`, fix: true };
     }
+    if (ref.kind === "reel") {
+      const problem = ch.platform === "facebook" ? reelProblem(d.bytes) : "Reels require Facebook.";
+      if (problem) return { problem, fix: true };
+      return { ref, bytes: d.bytes, type: "video/mp4", hash };
+    }
     const type = sniffImage(d.bytes);
     const problem = ch.imageProblem(d.bytes, type);
     if (problem) return { problem, fix: true };
@@ -183,6 +190,8 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     }
     const snap = (p.approved_snapshot ?? {}) as Snap;
     const problems = ch.problems(snap);
+    if (snap.reel && (snap.reel.id !== p.id || snap.reel.storage_path !== `${p.client_id}/${p.id}/${snap.reel.content_hash}.mp4`))
+      problems.push({ message: "Reel belongs to another post." });
     if (problems.length) {
       await fixPost(p, mode, `Not publishable as approved: ${problems.map((x) => x.message).join(" ")}`);
       return null;
@@ -204,6 +213,13 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     if (!z) {
       await blockOnce(p, mode, keyBlock!, await connectTask(p.client_id, keyBlock!));
       return null;
+    }
+    if (snap.authority_day) {
+      const conflict = await providerConflict(z,binding!,snap.authority_day);
+      if (conflict) {
+        await blockOnce(p, mode, conflict);
+        return null;
+      }
     }
     let media: Media | null = null;
     const ref = mediaOf(snap)[0];
@@ -384,6 +400,8 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     const bp = ch.bindingProblems({ client_id: p.client_id, platform: p.platform, social_account_id: snap.social_account_id ?? null }, binding);
     if (bp.length) return bp.join(" ");
     const problems = ch.problems(snap);
+    if (snap.reel && (snap.reel.id !== p.id || snap.reel.storage_path !== `${p.client_id}/${p.id}/${snap.reel.content_hash}.mp4`))
+      problems.push({ message: "Reel belongs to another post." });
     if (problems.length) return `Not publishable as approved: ${problems.map((x) => x.message).join(" ")}`;
     const prior = ch.priorExecution ? await ch.priorExecution(p) : null;
     if (prior) return prior;
@@ -513,6 +531,8 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     check("publisher switch on", ctx.settings.enabled, ctx.settings.enabled ? undefined : "off — nothing would be sent");
     check("client on the pilot list", piloted(clientId));
     const problems = ch.problems(snap);
+    if (snap.reel && (!post || snap.reel.id !== post.id || snap.reel.storage_path !== `${post.client_id}/${post.id}/${snap.reel.content_hash}.mp4`))
+      problems.push({ message: "Reel belongs to another post." });
     check(`content publishable on ${ch.label} as approved`, problems.length === 0, problems.map((x) => x.message).join(" ") || undefined);
     const binding = await accountOf(snap.social_account_id);
     const bp = ch.bindingProblems({ client_id: clientId, platform, social_account_id: snap.social_account_id ?? null }, binding);
@@ -530,6 +550,10 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     let live: Record<string, unknown> | null = null;
     if (z && binding?.publish_account_id) live = await ch.live(z, binding, check);
 
+    if (snap.authority_day && binding && z) {
+      const conflict = await providerConflict(z,binding,snap.authority_day);
+      check("Zernio day is clear", !conflict, conflict ?? undefined);
+    }
     let media: Record<string, unknown> | null = null;
     const ref = mediaOf(snap)[0];
     if (ref) {
