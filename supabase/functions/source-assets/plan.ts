@@ -2,8 +2,11 @@
 // it would change. Pure: it is given the row and the bytes (or why there are
 // none) and returns an inventory entry. Nothing here writes.
 import { measure, sha256Hex } from "../_shared/image-meta.ts";
+import { measureVideo, REEL_MAX_BYTES, sha256Of } from "../_shared/video-meta.ts";
 
 export const MAX_BYTES = 30 * 1024 * 1024;
+// A Reel's video may be as large as the bucket allows; images keep their limit.
+export const maxBytesFor = (path: string) => (path.endsWith(".mp4") ? REEL_MAX_BYTES : MAX_BYTES);
 
 export type AssetRow = {
   id: string;
@@ -34,6 +37,10 @@ export type Measured = {
   raw_width: number;
   raw_height: number;
   orientation: number;
+  // Videos (MP4) only.
+  duration_ms?: number;
+  video_codec?: string;
+  audio_codec?: string | null;
 };
 
 export type Issue = { code: string; detail: string };
@@ -91,7 +98,7 @@ export async function inspect(row: AssetRow, read: Read | null): Promise<Entry> 
   if (!read || !read.ok) {
     const reason = read?.reason ?? "missing";
     const detail = reason === "missing" ? "The stored file is not in the brand-assets bucket."
-      : reason === "too_large" ? `The stored file is larger than ${MAX_BYTES} bytes.`
+      : reason === "too_large" ? `The stored file is larger than ${maxBytesFor(row.storage_path)} bytes.`
       : `The stored file could not be read${read && !read.ok && read.detail ? `: ${read.detail}` : ""}.`;
     return {
       ...base, stored: reason, measured: null, action: "skip", changes: [], review_reset: false,
@@ -99,12 +106,20 @@ export async function inspect(row: AssetRow, read: Read | null): Promise<Entry> 
     };
   }
 
-  const meta = measure(read.bytes);
-  const content_hash = await sha256Hex(read.bytes);
+  const image = measure(read.bytes);
+  const video = image ? null : measureVideo(read.bytes);
+  // An MP4 is filed as a video; on any other kind of asset it is not measured.
+  const isVideo = !!video?.ok && row.kind === "video";
+  const content_hash = await (image ? sha256Hex(read.bytes) : sha256Of(read.bytes));
+  const meta: Omit<Measured, "content_hash"> | null = image ?? (isVideo && video.ok ? {
+    content_type: video.meta.content_type, bytes: video.meta.bytes, width: video.meta.width, height: video.meta.height,
+    raw_width: video.meta.raw_width, raw_height: video.meta.raw_height, orientation: 1,
+    duration_ms: video.meta.duration_ms, video_codec: video.meta.video_codec, audio_codec: video.meta.audio_codec,
+  } : null);
   if (!meta) {
     return {
       ...base, stored: "present", measured: null, action: "skip", changes: [], review_reset: false,
-      issues: [{ code: "unsupported_type", detail: `Not a PNG, JPEG, GIF or WebP this can measure (sha256 ${short(content_hash)}).` }],
+      issues: [{ code: "unsupported_type", detail: row.kind === "video" && video && !video.ok ? video.reason : `Not a PNG, JPEG, GIF or WebP this can measure (sha256 ${short(content_hash)}).` }],
     };
   }
   const measured: Measured = { content_hash, ...meta };

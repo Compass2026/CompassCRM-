@@ -9,10 +9,13 @@
 export type MediaSource = {
   storage_path: string | null;
   url: string | null;
+  // A Reel's video is played, never shown as an image.
+  video?: boolean;
 };
 
 export type MediaPreview =
   | { kind: "image"; src: string; origin: "storage" | "link" }
+  | { kind: "video"; src: string; origin: "storage" | "link" }
   | { kind: "error"; message: string };
 
 /**
@@ -22,17 +25,18 @@ export type MediaPreview =
  * error, if the whole call failed.
  */
 export function mediaPreview(asset: MediaSource, signed: ReadonlyMap<string, string>, signError?: string | null): MediaPreview {
+  const kind = asset.video ? "video" as const : "image" as const;
   if (asset.storage_path) {
     const src = signed.get(asset.storage_path);
-    if (src) return { kind: "image", src, origin: "storage" };
+    if (src) return { kind, src, origin: "storage" };
     return {
       kind: "error",
       message: signError
-        ? `The image could not be loaded from storage (${signError}). Reload the page; if it persists, check the file in Brand → Assets.`
-        : "The stored image could not be found. Check the file in Brand → Assets before approving.",
+        ? `The ${kind} could not be loaded from storage (${signError}). Reload the page; if it persists, check the file in Brand → Assets.`
+        : `The stored ${kind} could not be found. Check the file in Brand → Assets before approving.`,
     };
   }
-  if (asset.url && /^https:\/\//i.test(asset.url)) return { kind: "image", src: asset.url, origin: "link" };
+  if (asset.url && /^https:\/\//i.test(asset.url)) return { kind, src: asset.url, origin: "link" };
   return { kind: "error", message: "This asset has no stored file or link to show. Check it in Brand → Assets before approving." };
 }
 

@@ -218,6 +218,22 @@ export async function setZernioPublishingAction(_prev: ActionState, form: FormDa
   return { ok: true, message: enabled ? `Publishing to this ${what} is on (the publisher switch and pilot list still apply).` : `Publishing to this ${what} is off.` };
 }
 
+// Facebook Reels, per Page (20261225190000): the database checks the binding,
+// its health and that a Reel for this Page has been approved.
+export async function setZernioReelsAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const supabase = await createClient();
+  await requireTeamMember(supabase);
+  const id = form.get("social_account_id");
+  const enabled = form.get("enabled") === "true";
+  if (!isUuid(id)) return { ok: false, message: "Unknown account." };
+  const { error } = await supabase.rpc("publisher_set_reels_enabled", {
+    p_social_account_id: id, p_enabled: enabled, p_expected_account_id: String(form.get("expected_account_id") ?? ""),
+  });
+  revalidatePath("/settings");
+  if (error) return { ok: false, message: error.message };
+  return { ok: true, message: enabled ? "Reels to this Page are on (the publisher switch and pilot list still apply)." : "Reels to this Page are off." };
+}
+
 export async function unbindZernioAccountAction(_prev: ActionState, form: FormData): Promise<ActionState> {
   const supabase = await createClient();
   await requireTeamMember(supabase);

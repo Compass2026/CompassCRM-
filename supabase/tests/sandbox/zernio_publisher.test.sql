@@ -47,7 +47,8 @@ grant execute on all functions in schema zp to anon, authenticated, service_role
 do $$
 begin
   perform zp.ok('S1 social_accounts has the binding columns, publishing off by default',
-    (select count(*) from information_schema.columns where table_name = 'social_accounts' and column_name like 'publish\_%') = 9
+    (select count(*) from information_schema.columns where table_name = 'social_accounts' and column_name like 'publish\_%'
+       and column_name not like 'publish\_reels\_%') = 9
     and (select column_default from information_schema.columns where table_name = 'social_accounts' and column_name = 'publish_enabled') = 'false');
   perform zp.ok('S2 the history table has RLS and only an is_team() read policy',
     (select relrowsecurity from pg_class where oid = 'public.social_account_publish_events'::regclass)

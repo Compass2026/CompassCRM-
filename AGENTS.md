@@ -2703,6 +2703,20 @@ approved stage's hold.
   superseding a request, copy edits under a scoped standing policy) is
   Compass2026/ExecutiveOS `claude/review-workflow-finish`.
 
+## Facebook Reels (Dec 25 2026; `20261225190000_facebook_reels.sql` written, **not applied**; functions not deployed)
+
+See `docs/zernio-publisher.md` › "Facebook Reels". `post_type = 'reel'`
+(Facebook only): one vertical MP4, measured from its stored bytes, played in
+Review, sent through the existing Zernio path with `contentType: "reel"`.
+
+- **Off per Page** (`social_accounts.publish_reels_enabled`); an admin turns
+  it on only after a Reel for that Page is approved. Pilot: Ginger Huff.
+- **Only a signed-in teammate approves a Reel**; delegated approval is
+  refused.
+- Image and Business Profile requests, approvals and hashes are unchanged.
+- **Apply the migration before** deploying `post-publisher` or the app: both
+  read the new column.
+
 ## Known state / open items (as of Sept 13 2026)
 
 - **Stripe secrets are not in Vault yet.** Billing code is deployed but inert

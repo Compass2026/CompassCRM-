@@ -87,6 +87,9 @@ export function PostDraftForm({
   const [intent, setIntent] = useState<PostIntent>((post?.search_intent as PostIntent) ?? "informational");
   const [postType, setPostType] = useState(post?.post_type ?? "standard");
   const gbp = platform === "google_business";
+  // Offers are Business Profile posts, Reels Facebook posts.
+  const types = POST_TYPES.filter((t) => t === "standard" || (t === "offer" ? gbp : platform === "facebook"));
+  const reel = postType === "reel";
 
   return (
     <form action={action} className="space-y-3">
@@ -99,7 +102,7 @@ export function PostDraftForm({
             value={platform}
             onChange={(e) => {
               setPlatform(e.target.value as PostPlatform);
-              if (e.target.value !== "google_business") setPostType("standard");
+              setPostType("standard");
             }}
             className={selectClass}
           >
@@ -140,15 +143,15 @@ export function PostDraftForm({
             value={postType}
             onChange={(e) => setPostType(e.target.value)}
             className={selectClass}
-            disabled={!gbp}
+            disabled={types.length === 1}
           >
-            {POST_TYPES.filter((t) => gbp || t === "standard").map((t) => (
+            {types.map((t) => (
               <option key={t} value={t}>
-                {t === "standard" ? "Standard" : "Offer"}
+                {t === "standard" ? "Standard" : t === "offer" ? "Offer" : "Reel (one vertical video)"}
               </option>
             ))}
           </select>
-          {!gbp && <input type="hidden" name="post_type" value="standard" />}
+          {types.length === 1 && <input type="hidden" name="post_type" value="standard" />}
         </div>
         <div className="space-y-1">
           <Label htmlFor="search_intent">Search intent</Label>
@@ -220,7 +223,7 @@ export function PostDraftForm({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
+      {!reel && <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
         <div className="space-y-1">
           <Label htmlFor="cta_type">Button</Label>
           <select id="cta_type" name="cta_type" defaultValue={post?.cta_type ?? ""} className={selectClass}>
@@ -236,14 +239,16 @@ export function PostDraftForm({
           <Label htmlFor="cta_url">Link</Label>
           <Input id="cta_url" name="cta_url" type="url" placeholder="https://" defaultValue={post?.cta_url ?? ""} />
         </div>
-      </div>
+      </div>}
 
       <div className="space-y-1">
         <Label htmlFor="notes">Notes</Label>
         <Input id="notes" name="notes" defaultValue={post?.notes ?? ""} />
       </div>
       <p className="text-xs text-muted-foreground">
-        Images come from the client&apos;s brand assets; add them on the post page once the draft exists.
+        {reel
+          ? "Upload the Reel's video on the post page once the draft exists. A Reel has no button."
+          : <>Images come from the client&apos;s brand assets; add them on the post page once the draft exists.</>}
       </p>
 
       <FormMessage state={state} />
@@ -406,19 +411,20 @@ export function ScheduleForm({
   );
 }
 
-export function LinkAssetForm({ clientId, postId, assets }: { clientId: string; postId: string; assets: Option[] }) {
+export function LinkAssetForm({ clientId, postId, assets, video = false }: { clientId: string; postId: string; assets: Option[]; video?: boolean }) {
   const [state, action, pending] = useActionState(linkAssetAction.bind(null, clientId, postId), {});
   if (assets.length === 0) {
+    if (video) return null;
     return <p className="text-xs text-muted-foreground">No other brand assets on file. Add them on the Brand tab.</p>;
   }
   return (
     <form action={action} className="space-y-2">
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-0 flex-1 space-y-1">
-          <Label htmlFor="brand_asset_id">Add a brand asset</Label>
+          <Label htmlFor="brand_asset_id">{video ? "Or use a video already on file" : "Add a brand asset"}</Label>
           <select id="brand_asset_id" name="brand_asset_id" className={selectClass} defaultValue="">
             <option value="" disabled>
-              Photos, logos, graphics…
+              {video ? "Videos…" : "Photos, logos, graphics…"}
             </option>
             {assets.map((a) => (
               <option key={a.id} value={a.id}>

@@ -9,12 +9,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { centralLocalInput, decisionsFor, formatCentral, pendingChangeLine, stageLabels, type QueueItem } from "@/lib/review-queue";
+import { durationLabel } from "@/lib/reels";
 import { cn } from "@/lib/utils";
 
 const channel: Record<string, string> = { facebook: "Facebook", google_business: "Business Profile" };
 const rejectWhat = [
   { value: "copy", label: "The copy" },
-  { value: "creative", label: "The image" },
+  { value: "creative", label: "The image or video" },
   { value: "both", label: "Both" },
 ] as const;
 
@@ -24,7 +25,7 @@ function Message({ state }: { state: PostFormState }) {
   return null;
 }
 
-export type CardImage = { label: string; src: string | null; width: number | null; height: number | null };
+export type CardImage = { label: string; src: string | null; width: number | null; height: number | null; video?: boolean; durationMs?: number | null };
 
 export function ReviewCard({ item, proposedAt, images }: { item: QueueItem; proposedAt: string | null; images: CardImage[] }) {
   const d = decisionsFor(item);
@@ -55,7 +56,14 @@ export function ReviewCard({ item, proposedAt, images }: { item: QueueItem; prop
       {images.length > 0 ? (
         <div className="flex flex-wrap gap-2" data-review-images>
           {images.map((im, n) =>
-            im.src ? (
+            im.src && im.video ? (
+              <div key={n} data-review-video>
+                <video src={im.src} controls playsInline preload="metadata" aria-label={im.label} className="max-h-96 w-auto max-w-full rounded-md border bg-black" />
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  Reel · {im.label}{im.width && im.height ? ` · ${im.width}×${im.height}` : ""}{im.durationMs ? ` · ${durationLabel(im.durationMs)}` : ""}
+                </span>
+              </div>
+            ) : im.src ? (
               <a key={n} href={im.src} target="_blank" rel="noreferrer" title="Open the full-size image" className="block">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={im.src} alt={im.label} className="max-h-72 w-auto max-w-full rounded-md border bg-muted object-contain" />
@@ -117,7 +125,7 @@ export function ReviewCard({ item, proposedAt, images }: { item: QueueItem; prop
       )}
       {item.stage === "revising" && item.last_feedback && (
         <p className="rounded-md bg-orange-50 p-2 text-xs text-orange-900" data-feedback>
-          Feedback ({item.rejection_category === "creative" ? "image" : item.rejection_category ?? "copy"}): {item.last_feedback}
+          Feedback ({item.rejection_category === "creative" ? "image or video" : item.rejection_category ?? "copy"}): {item.last_feedback}
         </p>
       )}
       {d.why && <p className="text-xs text-muted-foreground" data-publish-blocked>{d.why}</p>}
@@ -131,7 +139,7 @@ export function ReviewCard({ item, proposedAt, images }: { item: QueueItem; prop
                 defaultValue={proposedAt ? centralLocalInput(proposedAt) : undefined} />
               <Input name="review_note" placeholder="Optional note" className="h-8 text-xs" />
               <Button type="submit" size="sm" disabled={scheduling}>Approve &amp; schedule</Button>
-              <p className="text-xs text-muted-foreground">Approves this exact copy, image and destination for this time.</p>
+              <p className="text-xs text-muted-foreground">Approves this exact copy, {images.some((im) => im.video) ? "video" : "image"} and destination for this time.</p>
               <Message state={schedState} />
             </form>
           )}

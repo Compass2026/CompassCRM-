@@ -17,6 +17,7 @@ import {
   REVIEW_STATUSES,
 } from "@/lib/social-posts";
 import { cn } from "@/lib/utils";
+import { isVideoMedia } from "@/lib/reels";
 import { mediaPreview, type MediaPreview } from "@/lib/post-media";
 import { BRAND_BUCKET, SIGNED_URL_TTL } from "@/lib/brand";
 
@@ -67,14 +68,14 @@ export default async function SocialPage({
   if (view === "list" && shown.length > 0) {
     const { data: media } = await supabase
       .from("post_assets")
-      .select("post_id, sort_order, brand_assets(label, storage_path, url)")
+      .select("post_id, sort_order, brand_assets(label, kind, storage_path, url)")
       .in("post_id", shown.map((p) => p.id))
       .not("brand_asset_id", "is", null)
       .order("sort_order");
-    const first = new Map<string, { label: string; storage_path: string | null; url: string | null }>();
+    const first = new Map<string, { label: string; storage_path: string | null; url: string | null; video: boolean }>();
     for (const m of media ?? []) {
       if (!first.has(m.post_id) && m.brand_assets) {
-        first.set(m.post_id, { label: m.brand_assets.label, storage_path: m.brand_assets.storage_path, url: m.brand_assets.url });
+        first.set(m.post_id, { label: m.brand_assets.label, storage_path: m.brand_assets.storage_path, url: m.brand_assets.url, video: isVideoMedia(m.brand_assets) });
       }
     }
     const paths = [...first.values()].map((m) => m.storage_path).filter((x): x is string => !!x);
@@ -246,7 +247,9 @@ export default async function SocialPage({
                       {(() => {
                         const m = firstMedia.get(p.id);
                         if (!m) return null;
-                        return m.preview.kind === "image" ? (
+                        return m.preview.kind === "video" ? (
+                          <video src={m.preview.src} muted playsInline preload="metadata" aria-label={m.label} className="size-12 shrink-0 rounded border bg-black object-cover" data-post-list-video />
+                        ) : m.preview.kind === "image" ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={m.preview.src} alt={m.label} className="size-12 shrink-0 rounded border bg-muted object-cover" data-post-list-image />
                         ) : (

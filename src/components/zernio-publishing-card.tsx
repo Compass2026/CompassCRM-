@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import {
   bindZernioAccountAction,
   setZernioPublishingAction,
+  setZernioReelsAction,
   unbindZernioAccountAction,
   verifyZernioAccountsAction,
   type ActionState,
@@ -25,6 +26,7 @@ export type ZernioPageRow = {
   account_id: string | null;
   account_name: string | null;
   enabled: boolean;
+  reels_enabled: boolean;
   verified_at: string | null;
   health: string | null;
 };
@@ -37,6 +39,7 @@ function Status({ state }: { state: ActionState }) {
 function Row({ row, admin }: { row: ZernioPageRow; admin: boolean }) {
   const [bindState, bind, binding] = useActionState<ActionState, FormData>(bindZernioAccountAction, null);
   const [switchState, setSwitch, switching] = useActionState<ActionState, FormData>(setZernioPublishingAction, null);
+  const [reelsState, setReels, switchingReels] = useActionState<ActionState, FormData>(setZernioReelsAction, null);
   const [unbindState, unbind, unbinding] = useActionState<ActionState, FormData>(unbindZernioAccountAction, null);
   return (
     <li className="space-y-2 rounded-md border p-3">
@@ -48,6 +51,7 @@ function Row({ row, admin }: { row: ZernioPageRow; admin: boolean }) {
         {row.account_id
           ? <Badge variant="outline" className={row.enabled ? "bg-green-100 text-green-800" : ""}>{row.enabled ? "Publishing on" : "Bound, publishing off"}</Badge>
           : <Badge variant="outline">Not bound</Badge>}
+        {row.account_id && <Badge variant="outline" className={row.reels_enabled ? "bg-green-100 text-green-800" : ""}>{row.reels_enabled ? "Reels on" : "Reels off"}</Badge>}
       </div>
       {row.account_id && (
         <p className="text-xs text-muted-foreground">
@@ -84,6 +88,19 @@ function Row({ row, admin }: { row: ZernioPageRow; admin: boolean }) {
               </Button>
             </form>
           )}
+          {row.account_id && (row.enabled || row.reels_enabled) && (
+            <form
+              action={setReels}
+              onSubmit={(e) => {
+                if (!row.reels_enabled && !window.confirm(`Let the publisher post approved Reels to ${row.page_name ?? "this Page"}? A Reel for this Page must already be approved.`)) e.preventDefault();
+              }}
+            >
+              <input type="hidden" name="social_account_id" value={row.id} />
+              <input type="hidden" name="expected_account_id" value={row.account_id} />
+              <input type="hidden" name="enabled" value={row.reels_enabled ? "false" : "true"} />
+              <Button type="submit" size="sm" variant="outline" disabled={switchingReels}>{row.reels_enabled ? "Switch Reels off" : "Switch Reels on"}</Button>
+            </form>
+          )}
           {row.account_id && (
             <form action={unbind} onSubmit={(e) => { if (!window.confirm("Remove this Page's Zernio binding?")) e.preventDefault(); }}>
               <input type="hidden" name="social_account_id" value={row.id} />
@@ -95,6 +112,7 @@ function Row({ row, admin }: { row: ZernioPageRow; admin: boolean }) {
       <div className="flex flex-col gap-1">
         <Status state={bindState} />
         <Status state={switchState} />
+        <Status state={reelsState} />
         <Status state={unbindState} />
       </div>
     </li>

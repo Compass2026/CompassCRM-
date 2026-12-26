@@ -26,27 +26,32 @@
 // path change, no delete. It never touches review fields (creative_use, own
 // work, subjects, focal point); only a teammate sets those, so a registered
 // file is unreviewed until a teammate approves it on Brand › Creative use.
-// register files generated graphics only (kind social_post): a picture made
+// register files generated graphics (kind social_post) and Reel videos (kind
+// video, MP4): a picture made
 // by a tool is never a photo of the client's work, never a claim, source or
 // evidence, and the notes say so. Link-only assets are reported with the
 // brand-scan import that would store them.
 //
 // Callers: the worker (x-cron-secret = SYNC_CRON_SECRET) or a signed-in team
 // member (JWT on team_members). Deployed with verify_jwt = true.
-import { importSuggestion, inspect, summarize, type AssetRow, type Entry, type Read } from "./plan.ts";
+import { reelVideoProblems, type ReelVideo } from "../_shared/video-meta.ts";
+import { importSuggestion, inspect, summarize, type AssetRow, type Entry, type Measured, type Read } from "./plan.ts";
 
-export const HANDLER_VERSION = 2;
+export const HANDLER_VERSION = 3;
 export const MODES = ["version", "inventory", "hash", "upload_slot", "register"] as const;
 export const MAX_ASSETS = 60;
 export const MAX_UPLOADS = 12;
 // What register files, and how the provenance reads on the asset.
-export const REGISTER_KINDS = ["social_post"] as const;
+// A video (v3) is a Facebook Reel's MP4: kind `video`, checked against the Reel
+// rules before it is filed, uploaded by the team or made by a tool.
+export const REGISTER_KINDS = ["social_post", "video"] as const;
 export const PROVENANCE = {
   ai_generated: (tool: string) =>
     `${tool}-generated / non-evidentiary visual. Illustrative only: not a photo of the client's work, ` +
     `and never a claim, a source or E-E-A-T evidence because it exists.`,
+  team_upload: () => "Uploaded by the Compass team for a Facebook Reel. Never a claim or a source because it exists.",
 } as const;
-const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "video/mp4": "mp4" };
 export const uploadPath = (clientId: string, sha256: string, contentType: string) =>
   `${clientId}/upload/${sha256}.${EXT[contentType]}`;
 
@@ -62,6 +67,8 @@ export type Store = {
 };
 
 type Json = Record<string, unknown>;
+const videoFields = (m: Measured) =>
+  m.duration_ms ? { duration_ms: m.duration_ms, video_codec: m.video_codec, audio_codec: m.audio_codec ?? null } : {};
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX = /^[0-9a-f]{64}$/;
 const reply = (status: number, body: Json) => Response.json(body, { status });
@@ -147,7 +154,7 @@ export function createSourceAssets({ store }: { store: Store }) {
           asset_id: id, storage_path: row.storage_path, expected_hash: row.content_hash,
           content_hash: e.measured.content_hash, width: e.measured.width, height: e.measured.height,
           byte_size: e.measured.bytes, content_type: e.measured.content_type,
-          raw_width: e.measured.raw_width, raw_height: e.measured.raw_height, orientation: e.measured.orientation,
+          raw_width: e.measured.raw_width, raw_height: e.measured.raw_height, orientation: e.measured.orientation, ...videoFields(e.measured),
           measured_by: `source-assets/${HANDLER_VERSION}`,
         });
         results.push({ ...r, issues: e.issues });
@@ -170,7 +177,7 @@ export function createSourceAssets({ store }: { store: Store }) {
       return reply(400, { error: `files lists 1–${MAX_UPLOADS} {sha256, content_type}` });
     }
     const bad = files.find((f) => !f || !HEX.test(String(f.sha256 ?? "")) || !EXT[String(f.content_type ?? "")]);
-    if (bad) return reply(400, { error: "each file needs a sha256 hex digest and a content_type of image/png, image/jpeg or image/webp" });
+    if (bad) return reply(400, { error: "each file needs a sha256 hex digest and a content_type of image/png, image/jpeg, image/webp or video/mp4" });
     const slots: Json[] = [];
     for (const f of files as Json[]) {
       const path = uploadPath(clientId, String(f.sha256), String(f.content_type));
@@ -193,12 +200,14 @@ export function createSourceAssets({ store }: { store: Store }) {
         && typeof f.label === "string" && f.label.trim().length > 0 && f.label.length <= 200
         && typeof f.file_name === "string" && /^[\w.\- ]{1,200}$/.test(f.file_name)
         && REGISTER_KINDS.includes(f.kind as typeof REGISTER_KINDS[number])
-        && p.origin === "ai_generated" && typeof p.tool === "string" && /^[\w .-]{1,40}$/.test(p.tool)
+        && (f.kind === "video") === (f.content_type === "video/mp4")
+        && ((p.origin === "ai_generated" && typeof p.tool === "string" && /^[\w .-]{1,40}$/.test(p.tool))
+          || (p.origin === "team_upload" && f.kind === "video"))
         && (p.source_ref == null || (typeof p.source_ref === "string" && p.source_ref.length <= 300));
       if (!ok) {
         return reply(400, {
           error: `each file needs sha256, content_type, file_name, label, kind (${REGISTER_KINDS.join(", ")}) ` +
-            `and provenance {origin: "ai_generated", tool, source_ref?}`,
+            `and provenance {origin: "ai_generated", tool, source_ref?} (a video/mp4 is kind video, and may be {origin: "team_upload"})`,
         });
       }
     }
@@ -215,14 +224,18 @@ export function createSourceAssets({ store }: { store: Store }) {
         url: null, mime_type: null, size_bytes: null, width: null, height: null, content_hash: null, creative_use: "unreviewed",
       }, read);
       const m = probe.measured;
-      if (!m) { results.push({ sha256: sha, storage_path: path, status: "refused", code: probe.issues[0]?.code ?? "unreadable" }); continue; }
+      if (!m) { results.push({ sha256: sha, storage_path: path, status: "refused", code: probe.issues[0]?.code ?? "unreadable", ...(f.kind === "video" ? { detail: probe.issues[0]?.detail } : {}) }); continue; }
       if (m.content_hash !== sha) { results.push({ sha256: sha, storage_path: path, status: "refused", code: "hash_mismatch", measured: m.content_hash }); continue; }
       if (m.content_type !== f.content_type) { results.push({ sha256: sha, storage_path: path, status: "refused", code: "type_mismatch", measured: m.content_type }); continue; }
+      if (f.kind === "video") {
+        const reel = reelVideoProblems(m as ReelVideo);
+        if (reel.length) { results.push({ sha256: sha, storage_path: path, status: "refused", code: "not_a_reel", detail: reel.join(" ") }); continue; }
+      }
       try {
         const existed = !!row;
         if (!row) {
           const p = f.provenance as Json;
-          const notes = [PROVENANCE.ai_generated(String(p.tool)),
+          const notes = [p.origin === "team_upload" ? PROVENANCE.team_upload() : PROVENANCE.ai_generated(String(p.tool)),
             p.source_ref ? `Source: ${p.source_ref} (${f.file_name}).` : `File: ${f.file_name}.`,
             `Filed by source-assets/${HANDLER_VERSION}.`].join(" ");
           row = await store.insertAsset({
@@ -239,7 +252,7 @@ export function createSourceAssets({ store }: { store: Store }) {
         const r = await store.record({
           asset_id: row.id, storage_path: path, expected_hash: row.content_hash,
           content_hash: sha, width: m.width, height: m.height, byte_size: m.bytes, content_type: m.content_type,
-          raw_width: m.raw_width, raw_height: m.raw_height, orientation: m.orientation,
+          raw_width: m.raw_width, raw_height: m.raw_height, orientation: m.orientation, ...videoFields(m),
           measured_by: `source-assets/${HANDLER_VERSION}`,
         });
         results.push({ ...r, sha256: sha, storage_path: path, asset_id: row.id, status: existed ? "hashed" : "registered", width: m.width, height: m.height, bytes: m.bytes });

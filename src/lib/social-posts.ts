@@ -13,7 +13,7 @@ export const POST_PLATFORMS = ["google_business", "facebook", "instagram", "link
 export type PostPlatform = (typeof POST_PLATFORMS)[number];
 
 // Event posts come later, with their own fields and publishing adapter.
-export const POST_TYPES = ["standard", "offer"] as const;
+export const POST_TYPES = ["standard", "offer", "reel"] as const;
 export type PostType = (typeof POST_TYPES)[number];
 
 export const POST_INTENTS = ["navigational", "informational", "commercial", "transactional"] as const;
@@ -116,8 +116,12 @@ export function parsePostFields(
   const copy = text("copy");
   if (!copy) return { ok: false, error: "Write the post copy." };
   if (copy.length > COPY_MAX) return { ok: false, error: `Keep the copy under ${COPY_MAX} characters.` };
-  if (postType !== "standard" && platform !== "google_business") {
+  if (postType === "offer" && platform !== "google_business") {
     return { ok: false, error: "Offer posts are Business Profile posts." };
+  }
+  if (postType === "reel") {
+    if (platform !== "facebook") return { ok: false, error: "Reels are Facebook posts." };
+    if (text("cta_type") || text("cta_url")) return { ok: false, error: "A Reel has no button or link; clear them." };
   }
   const crmFactsOnly = get("crm_facts_only") === "on" || get("crm_facts_only") === "true";
   if (crmFactsOnly && intent !== "navigational") {
@@ -280,8 +284,8 @@ export function postErrorMessage(message: string | undefined): string {
     [/social_posts_execution_needs_approval/, "Only an approved post can be scheduled."],
     [/social_posts_scheduled_has_time/, "Pick a date and time to schedule it."],
     [/social_posts_rejection_explained/, "Say why the post is rejected."],
-    [/social_posts_gbp_types/, "Offer posts are Business Profile posts."],
-    [/social_posts_post_type_known/, "A post is a standard or an offer post."],
+    [/social_posts_gbp_types/, "Offer posts are Business Profile posts, and Reels are Facebook posts."],
+    [/social_posts_post_type_known/, "A post is a standard post, an offer or a Reel."],
     [/social_posts_published_complete/, "Say where and when it was published."],
     [/social_posts_offer_post_has_offer/, "An offer post needs one of the client's offers."],
     [/social_posts_crm_facts_navigational/, "“CRM facts only” is for navigational posts."],

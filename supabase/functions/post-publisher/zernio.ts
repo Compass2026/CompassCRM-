@@ -136,7 +136,7 @@ export function createZernioPublisher(deps: { apiKey: string; fetch: typeof fetc
       if (u.protocol !== "https:") return local("bad_upload_url", "Zernio's upload link is not https.");
       try {
         const res = await deps.fetch(u.toString(), {
-          method: "PUT", headers: { "Content-Type": contentType }, body: new Blob([new Uint8Array(bytes)], { type: contentType }), redirect: "error",
+          method: "PUT", headers: { "Content-Type": contentType }, body: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType }), redirect: "error",
           signal: AbortSignal.timeout(ZERNIO_UPLOAD_TIMEOUT_MS),
         });
         return { ok: res.ok, status: res.status, json: null, code: null, message: res.ok ? "" : `Upload refused (${res.status}).`, retryAfterS: null };

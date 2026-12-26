@@ -9799,6 +9799,9 @@ export type Database = {
           publish_health: Json | null
           publish_page_id: string | null
           publish_provider: string | null
+          publish_reels_enabled: boolean
+          publish_reels_enabled_at: string | null
+          publish_reels_enabled_by: string | null
           publish_verified_at: string | null
           status: Database["public"]["Enums"]["social_account_status"]
           token_expires_at: string | null
@@ -9819,6 +9822,9 @@ export type Database = {
           publish_health?: Json | null
           publish_page_id?: string | null
           publish_provider?: string | null
+          publish_reels_enabled?: boolean
+          publish_reels_enabled_at?: string | null
+          publish_reels_enabled_by?: string | null
           publish_verified_at?: string | null
           status?: Database["public"]["Enums"]["social_account_status"]
           token_expires_at?: string | null
@@ -9839,6 +9845,9 @@ export type Database = {
           publish_health?: Json | null
           publish_page_id?: string | null
           publish_provider?: string | null
+          publish_reels_enabled?: boolean
+          publish_reels_enabled_at?: string | null
+          publish_reels_enabled_by?: string | null
           publish_verified_at?: string | null
           status?: Database["public"]["Enums"]["social_account_status"]
           token_expires_at?: string | null
@@ -9882,6 +9891,13 @@ export type Database = {
           {
             foreignKeyName: "social_accounts_publish_enabled_by_fkey"
             columns: ["publish_enabled_by"]
+            isOneToOne: false
+            referencedRelation: "team_members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "social_accounts_publish_reels_enabled_by_fkey"
+            columns: ["publish_reels_enabled_by"]
             isOneToOne: false
             referencedRelation: "team_members"
             referencedColumns: ["id"]
@@ -13929,6 +13945,14 @@ export type Database = {
       }
       publisher_set_gbp_transport: {
         Args: { p_client_id: string; p_transport: string }
+        Returns: Json
+      }
+      publisher_set_reels_enabled: {
+        Args: {
+          p_enabled: boolean
+          p_expected_account_id: string
+          p_social_account_id: string
+        }
         Returns: Json
       }
       publisher_unbind_account: {

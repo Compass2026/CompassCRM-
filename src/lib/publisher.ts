@@ -49,7 +49,7 @@ export type FacebookBinding = Binding;
 // client. The same rules the publisher applies (facebook.ts), so the post
 // page never offers Publish now where the publisher would refuse.
 export function zernioRoute(
-  post: { platform: string; client_id: string; social_account_id: string | null },
+  post: { platform: string; client_id: string; social_account_id: string | null; post_type?: string | null },
   binding: FacebookBinding | null,
   settings: PublisherSettings,
 ): { ready: boolean; reasons: string[] } {

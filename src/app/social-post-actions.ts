@@ -489,3 +489,73 @@ export async function preflightPostAction(clientId: string, postId: string, _pre
     return { ok: false, message: e instanceof Error ? e.message : "Could not reach the publisher." };
   }
 }
+
+// A Reel's video (docs/zernio-publisher.md, "Facebook Reels"): an upload slot
+// at the file's fingerprint, then source-assets reads the stored bytes back,
+// measures them, files the video and this links it to the draft. The browser
+// sends only the fingerprint it computed; the function refuses other bytes.
+type SourceResult = { status?: string; code?: string; detail?: string; storage_path?: string; asset_id?: string; token?: string };
+// upload_slot answers `slots`, register `results`.
+type SourceAssets = { slots?: SourceResult[]; results?: SourceResult[]; error?: string };
+
+async function callSourceAssets(supabase: Supabase, body: object): Promise<{ result?: SourceResult; error?: string }> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return { error: "Sign in again." };
+  try {
+    const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/source-assets`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const json = (await res.json().catch(() => null)) as SourceAssets | null;
+    const result = (json?.slots ?? json?.results)?.[0];
+    if (!res.ok || !result) return { error: json?.error ?? `The file service answered ${res.status}.` };
+    if (result.status === "refused" || result.status === "failed" || result.status === "conflict") {
+      return { error: result.detail ?? `The video was not accepted (${result.code ?? result.status}).` };
+    }
+    return { result };
+  } catch {
+    return { error: "The file service did not answer. Try again." };
+  }
+}
+
+async function draftReel(supabase: Supabase, clientId: string, postId: string): Promise<string | null> {
+  const { data: post } = await supabase.from("social_posts").select("review_status, post_type").eq("id", postId).eq("client_id", clientId).maybeSingle();
+  if (!post) return "Unknown post.";
+  if (post.post_type !== "reel") return "Only a Reel carries a video. Set the post type to Reel first.";
+  return post.review_status === "draft" ? null : "Only a draft can be changed. Withdraw or reopen it first.";
+}
+
+export async function reelUploadSlotAction(clientId: string, postId: string, sha256: string): Promise<{ path?: string; token?: string | null; error?: string }> {
+  if (!isUuid(clientId) || !isUuid(postId) || !/^[0-9a-f]{64}$/.test(sha256)) return { error: "Unknown video." };
+  const supabase = await start();
+  const problem = await draftReel(supabase, clientId, postId);
+  if (problem) return { error: problem };
+  const { result, error } = await callSourceAssets(supabase, { mode: "upload_slot", client_id: clientId, files: [{ sha256, content_type: "video/mp4" }] });
+  if (!result) return { error };
+  // No token: these exact bytes are already stored.
+  return { path: result.storage_path, token: result.token ?? null };
+}
+
+export async function registerReelVideoAction(clientId: string, postId: string, sha256: string, fileName: string): Promise<PostFormState> {
+  if (!isUuid(clientId) || !isUuid(postId) || !/^[0-9a-f]{64}$/.test(sha256)) return { error: "Unknown video." };
+  const supabase = await start();
+  const problem = await draftReel(supabase, clientId, postId);
+  if (problem) return { error: problem };
+  const file_name = fileName.replace(/[^\w.\- ]+/g, "_").slice(-200) || "reel.mp4";
+  const label = fileName.replace(/\.mp4$/i, "").replace(/\s+/g, " ").trim().slice(0, 120) || "Reel video";
+  const { result, error } = await callSourceAssets(supabase, {
+    mode: "register", client_id: clientId,
+    files: [{ sha256, content_type: "video/mp4", file_name, kind: "video", label, provenance: { origin: "team_upload" } }],
+  });
+  if (!result?.asset_id) return { error: error ?? "The video was stored but not filed. Try again." };
+  const { error: linkError } = await supabase.from("post_assets")
+    .insert({ post_id: postId, client_id: clientId, brand_asset_id: result.asset_id, sort_order: 1 });
+  if (linkError && !/duplicate key/.test(linkError.message)) return { error: postErrorMessage(linkError.message) };
+  revalidatePost(clientId, postId);
+  return { ok: true };
+}

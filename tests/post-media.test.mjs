@@ -39,3 +39,9 @@ test("no rendered graphic is not the same as no image", () => {
   assert.equal(noGraphicLine("none", 0), "This post goes out without a rendered graphic or photo.");
   assert.equal(noGraphicLine("required", 0), "No graphic is linked yet.");
 });
+
+test("a Reel's video previews as a video, never as an image", () => {
+  const signed = new Map([["c/a.mp4", "https://s.example.test/a.mp4"]]);
+  assert.deepEqual(mediaPreview({ storage_path: "c/a.mp4", url: null, video: true }, signed), { kind: "video", src: "https://s.example.test/a.mp4", origin: "storage" });
+  assert.match(mediaPreview({ storage_path: "c/b.mp4", url: null, video: true }, signed).message, /^The stored video could not be found/);
+});

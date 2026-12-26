@@ -316,6 +316,11 @@ psql_as postgres -d sandbox -f "$ROOT/supabase/tests/sandbox/content_edit_copy.t
 # an approved revision closes its own hold) and revising a rejected post
 # through the delegated door for a fresh review.
 psql_as postgres -d sandbox -f "$ROOT/supabase/tests/sandbox/review_pending_changes.test.sql"
+# 20261225190000: Facebook Reels (one measured vertical MP4; a person approves;
+# the per-Page switch; image and Business Profile posts unchanged).
+psql_as postgres -d sandbox -v cases="$(cat "$ROOT/tests/fixtures/reel-video-cases.json")" \
+  -v rollback="$(cat "$ROOT/supabase/rollback/20261225190000_facebook_reels.down.sql")" \
+  -f "$ROOT/supabase/tests/sandbox/facebook_reels.test.sql"
 
 # Monthly delivery standard: per-brand targets, month boundaries, no double
 # counting, the per-brand blog gate and its access boundary (rolled back).

@@ -19,7 +19,7 @@ export type ReviewStage = (typeof REVIEW_STAGES)[number];
 export const stageLabels: Record<ReviewStage, { label: string; help: string; className: string }> = {
   ready: {
     label: "Ready for final review",
-    help: "Grounded copy, the image it will carry (or a stated reason for none) and a destination. Approve & schedule, approve only, or reject with feedback.",
+    help: "Grounded copy, the image or video it will carry (or a stated reason for no image) and a destination. Approve & schedule, approve only, or reject with feedback.",
     className: "bg-green-100 text-green-800",
   },
   needs_preparation: {
@@ -78,6 +78,9 @@ export type QueueMedia = {
   content_hash: string | null;
   width: number | null;
   height: number | null;
+  // 20261225190000: which media is a Reel's video, and how long it runs.
+  mime_type?: string | null;
+  duration_ms?: number | null;
 };
 
 // A change Executive OS asked Tom to approve for this post (20261117010000):

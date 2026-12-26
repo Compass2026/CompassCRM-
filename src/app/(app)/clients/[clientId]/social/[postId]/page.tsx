@@ -44,6 +44,8 @@ import { PublisherPreflight } from "@/components/publisher-preflight";
 import { drafterSummary } from "@/lib/drafter-run";
 import { canRenderCreative, canRequestNewCreative, creativeStatusLabels, isCreativePolicy } from "@/lib/creative-post";
 import { mediaPreview, noGraphicLine } from "@/lib/post-media";
+import { durationLabel, isVideoMedia } from "@/lib/reels";
+import { ReelUploader } from "@/components/reel-uploader";
 import { BRAND_BUCKET, SIGNED_URL_TTL } from "@/lib/brand";
 import { CreativePolicyForm, GenerateCreativeForm, RequestNewCreativeForm } from "@/components/creative/post-creative-forms";
 import { CopyTextButton } from "@/components/copy-text-button";
@@ -81,7 +83,7 @@ export default async function PostPage({ params }: { params: Promise<{ clientId:
       post.review_task_id
         ? supabase.from("tasks").select("id, title, status").eq("id", post.review_task_id).maybeSingle()
         : Promise.resolve({ data: null }),
-      supabase.from("post_assets").select("brand_asset_id, sort_order, content_hash, brand_assets(label, kind, storage_path, url, width, height)").eq("post_id", postId).not("brand_asset_id", "is", null).order("sort_order"),
+      supabase.from("post_assets").select("brand_asset_id, sort_order, content_hash, brand_assets(label, kind, mime_type, content_measurement, storage_path, url, width, height)").eq("post_id", postId).not("brand_asset_id", "is", null).order("sort_order"),
     ]);
   const isGbp = post.platform === "google_business";
   const isFacebook = post.platform === "facebook";
@@ -99,12 +101,12 @@ export default async function PostPage({ params }: { params: Promise<{ clientId:
   const fbAccountId = (post.review_status === "approved"
     ? ((post.approved_snapshot as { social_account_id?: string | null } | null)?.social_account_id ?? null)
     : post.social_account_id) ?? null;
-  const BINDING = "id, client_id, platform, external_account_id, display_name, publish_provider, publish_account_id, publish_page_id, publish_account_name, publish_enabled, publish_verified_at, publish_health";
+  const BINDING = "id, client_id, platform, external_account_id, display_name, publish_provider, publish_account_id, publish_page_id, publish_account_name, publish_enabled, publish_verified_at, publish_health, publish_reels_enabled";
   const { data: fbBinding } = (isFacebook || isGbp) && fbAccountId
     ? await supabase.from("social_accounts").select(BINDING).eq("id", fbAccountId).maybeSingle()
     : { data: null };
   const zernio = zernioRoute(
-    { platform: post.platform, client_id: clientId, social_account_id: fbAccountId },
+    { platform: post.platform, client_id: clientId, social_account_id: fbAccountId, post_type: post.post_type },
     (fbBinding as FacebookBinding | null) ?? null,
     publisher,
   );
@@ -168,7 +170,7 @@ export default async function PostPage({ params }: { params: Promise<{ clientId:
   const creativeStatus = creativeStatusLabels[post.creative_status] ?? { label: post.creative_status, className: "" };
   const { data: brandAssets } = await supabase
     .from("brand_assets")
-    .select("id, label, kind")
+    .select("id, label, kind, mime_type")
     .eq("client_id", clientId)
     .order("kind")
     .order("sort_order");
@@ -233,7 +235,7 @@ export default async function PostPage({ params }: { params: Promise<{ clientId:
           &larr; Posts
         </Link>
         <h2 className="text-lg font-semibold">
-          {platform} post{post.post_type !== "standard" ? ` (${post.post_type})` : ""}
+          {platform} {post.post_type === "reel" ? "Reel" : <>post{post.post_type !== "standard" ? ` (${post.post_type})` : ""}</>}
         </h2>
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <Badge variant="outline" className={cn("text-[10px]", review.className)}>{review.label}</Badge>
@@ -425,8 +427,8 @@ export default async function PostPage({ params }: { params: Promise<{ clientId:
         ) : null}
       </section>
 
-      {/* Graphic: rendered by the Creative Engine from governed inputs. */}
-      <section aria-label="Graphic" className="surface space-y-3 p-4 sm:p-5" data-post-creative>
+      {/* Graphic: rendered by the Creative Engine from governed inputs. A Reel carries its own video. */}
+      {post.post_type !== "reel" && <section aria-label="Graphic" className="surface space-y-3 p-4 sm:p-5" data-post-creative>
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold">Graphic</h3>
           {post.creative_status !== "none" && (
@@ -470,17 +472,19 @@ export default async function PostPage({ params }: { params: Promise<{ clientId:
             </p>
           ))}
         {canRequestNewCreative(post) && <RequestNewCreativeForm clientId={clientId} postId={postId} from={post.review_status} />}
-      </section>
+      </section>}
 
       {/* Media: brand assets, in order. */}
       <section className="surface space-y-3 p-4 sm:p-5">
         <h3 className="text-sm font-semibold">Media</h3>
         {brandLinks.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No brand assets on this post.</p>
+          <p className="text-sm text-muted-foreground">{post.post_type === "reel" ? "No video on this Reel yet." : "No brand assets on this post."}</p>
         ) : (
           <ol className="space-y-4 text-sm">
             {brandLinks.map((a) => {
-              const preview = mediaPreview({ storage_path: a.brand_assets?.storage_path ?? null, url: a.brand_assets?.url ?? null }, mediaSigned, mediaSignError);
+              const video = isVideoMedia(a.brand_assets ?? {});
+              const preview = mediaPreview({ storage_path: a.brand_assets?.storage_path ?? null, url: a.brand_assets?.url ?? null, video }, mediaSigned, mediaSignError);
+              const duration = durationLabel((a.brand_assets?.content_measurement as { duration_ms?: number } | null)?.duration_ms);
               return (
                 <li key={a.brand_asset_id} className="space-y-2" data-post-media>
                   <div className="flex flex-wrap items-center gap-2">
@@ -494,6 +498,7 @@ export default async function PostPage({ params }: { params: Promise<{ clientId:
                       {a.brand_assets?.width && a.brand_assets?.height
                         ? <span className="text-xs text-muted-foreground"> · {a.brand_assets.width}×{a.brand_assets.height}</span>
                         : null}
+                      {duration && <span className="text-xs text-muted-foreground"> · {duration}</span>}
                       {a.content_hash && <span className="font-mono text-xs text-muted-foreground" title={a.content_hash}> · {a.content_hash.slice(0, 12)}</span>}
                     </span>
                     {actions.includes("edit") && (
@@ -502,7 +507,10 @@ export default async function PostPage({ params }: { params: Promise<{ clientId:
                       </form>
                     )}
                   </div>
-                  {preview.kind === "image" ? (
+                  {preview.kind === "video" ? (
+                    <video src={preview.src} controls playsInline preload="metadata" aria-label={a.brand_assets?.label ?? "Attached video"}
+                      className="max-h-[560px] w-auto max-w-full rounded-md border bg-black" data-post-media-video />
+                  ) : preview.kind === "image" ? (
                     <a href={preview.src} target="_blank" rel="noreferrer" className="block w-fit" title="Open the full-size image">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -525,11 +533,15 @@ export default async function PostPage({ params }: { params: Promise<{ clientId:
             })}
           </ol>
         )}
-        {actions.includes("edit") && (
+        {actions.includes("edit") && post.post_type === "reel" && brandLinks.length === 0 && (
+          <ReelUploader clientId={clientId} postId={postId} />
+        )}
+        {actions.includes("edit") && (post.post_type !== "reel" || brandLinks.length === 0) && (
           <LinkAssetForm
+            video={post.post_type === "reel"}
             clientId={clientId}
             postId={postId}
-            assets={(brandAssets ?? []).filter((b) => !linkedAssetIds.has(b.id)).map((b) => ({ id: b.id, label: `${b.label} (${b.kind})` }))}
+            assets={(brandAssets ?? []).filter((b) => !linkedAssetIds.has(b.id) && isVideoMedia(b) === (post.post_type === "reel")).map((b) => ({ id: b.id, label: `${b.label} (${b.kind})` }))}
           />
         )}
       </section>

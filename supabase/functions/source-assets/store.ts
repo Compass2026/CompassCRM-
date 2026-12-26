@@ -5,7 +5,7 @@
 // insert. It never uploads, moves or deletes a file itself: upload_slot hands
 // out signed upload URLs that cannot overwrite an existing object.
 import type { AssetRow, Read } from "./plan.ts";
-import { MAX_BYTES } from "./plan.ts";
+import { maxBytesFor } from "./plan.ts";
 
 // deno-lint-ignore no-explicit-any
 type Client = any;
@@ -50,7 +50,7 @@ export function createStore(supabase: Client) {
         return { ok: false, reason: "unreadable", detail: msg.slice(0, 200) };
       }
       if (!data) return { ok: false, reason: "missing" };
-      if (data.size > MAX_BYTES) return { ok: false, reason: "too_large" };
+      if (data.size > maxBytesFor(storagePath)) return { ok: false, reason: "too_large" };
       return { ok: true, bytes: new Uint8Array(await data.arrayBuffer()) };
     },
 

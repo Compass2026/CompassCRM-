@@ -1,0 +1,244 @@
+[
+ {
+  "name": "1080x1920, 15 s",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 1080,
+   "height": 1920,
+   "duration_ms": 15000,
+   "video_codec": "avc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": []
+ },
+ {
+  "name": "no sound",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 1080,
+   "height": 1920,
+   "duration_ms": 15000,
+   "video_codec": "avc1",
+   "audio_codec": null
+  },
+  "problems": []
+ },
+ {
+  "name": "540x960, 3 s exactly",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 540,
+   "height": 960,
+   "duration_ms": 3000,
+   "video_codec": "avc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": []
+ },
+ {
+  "name": "90 s exactly",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 1080,
+   "height": 1920,
+   "duration_ms": 90000,
+   "video_codec": "avc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": []
+ },
+ {
+  "name": "avc3",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 1080,
+   "height": 1920,
+   "duration_ms": 15000,
+   "video_codec": "avc3",
+   "audio_codec": "mp4a"
+  },
+  "problems": []
+ },
+ {
+  "name": "50 MB exactly",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 52428800,
+   "width": 1080,
+   "height": 1920,
+   "duration_ms": 15000,
+   "video_codec": "avc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": []
+ },
+ {
+  "name": "over 50 MB",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 52428801,
+   "width": 1080,
+   "height": 1920,
+   "duration_ms": 15000,
+   "video_codec": "avc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": [
+   "The video is larger than 50 MB."
+  ]
+ },
+ {
+  "name": "landscape",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 1920,
+   "height": 1080,
+   "duration_ms": 15000,
+   "video_codec": "avc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": [
+   "A Reel is vertical 9:16; this video is 1920×1080."
+  ]
+ },
+ {
+  "name": "square",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 1080,
+   "height": 1080,
+   "duration_ms": 15000,
+   "video_codec": "avc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": [
+   "A Reel is vertical 9:16; this video is 1080×1080."
+  ]
+ },
+ {
+  "name": "4:5",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 1080,
+   "height": 1350,
+   "duration_ms": 15000,
+   "video_codec": "avc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": [
+   "A Reel is vertical 9:16; this video is 1080×1350."
+  ]
+ },
+ {
+  "name": "just off 9:16 is accepted",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 608,
+   "height": 1080,
+   "duration_ms": 15000,
+   "video_codec": "avc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": []
+ },
+ {
+  "name": "too small",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 360,
+   "height": 640,
+   "duration_ms": 15000,
+   "video_codec": "avc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": [
+   "A Reel is at least 540×960; this video is 360×640."
+  ]
+ },
+ {
+  "name": "too short",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 1080,
+   "height": 1920,
+   "duration_ms": 2999,
+   "video_codec": "avc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": [
+   "A Reel runs 3 to 90 seconds; this video runs 3.0."
+  ]
+ },
+ {
+  "name": "too long",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 1080,
+   "height": 1920,
+   "duration_ms": 90100,
+   "video_codec": "avc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": [
+   "A Reel runs 3 to 90 seconds; this video runs 90.1."
+  ]
+ },
+ {
+  "name": "HEVC",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 1080,
+   "height": 1920,
+   "duration_ms": 15000,
+   "video_codec": "hvc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": [
+   "A Reel's video is H.264; this one is hvc1."
+  ]
+ },
+ {
+  "name": "not AAC",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 1080,
+   "height": 1920,
+   "duration_ms": 15000,
+   "video_codec": "avc1",
+   "audio_codec": "ac-3"
+  },
+  "problems": [
+   "A Reel's sound is AAC; this one is ac-3."
+  ]
+ },
+ {
+  "name": "two problems",
+  "video": {
+   "content_type": "video/mp4",
+   "bytes": 9000000,
+   "width": 720,
+   "height": 720,
+   "duration_ms": 1000,
+   "video_codec": "avc1",
+   "audio_codec": "mp4a"
+  },
+  "problems": [
+   "A Reel is vertical 9:16; this video is 720×720.",
+   "A Reel runs 3 to 90 seconds; this video runs 1.0."
+  ]
+ }
+]

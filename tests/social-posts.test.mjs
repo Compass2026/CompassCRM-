@@ -131,3 +131,12 @@ test("database refusals read as instructions", () => {
     "The post cannot be submitted: A commercial post needs at least one confirmed or sourced claim.");
   assert.equal(postErrorMessage(undefined), "That did not work.");
 });
+
+test("a Reel is a Facebook post with no button", () => {
+  const base = { platform: "facebook", post_type: "reel", search_intent: "navigational", copy: "Kitchens.", crm_facts_only: "on" };
+  const parse = (o) => parsePostFields((k) => ({ ...base, ...o })[k] ?? null);
+  assert.equal(parse({}).ok, true, JSON.stringify(parse({})));
+  assert.match(parse({ platform: "google_business" }).error, /Reels are Facebook posts/);
+  assert.match(parse({ platform: "instagram" }).error, /Reels are Facebook posts/);
+  assert.match(parse({ cta_type: "LEARN_MORE" }).error, /no button or link/);
+});

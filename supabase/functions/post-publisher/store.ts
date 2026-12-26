@@ -52,7 +52,7 @@ export type ZernioRun = {
 };
 
 const BINDING_COLS =
-  "id, client_id, platform, external_account_id, display_name, publish_provider, publish_account_id, publish_page_id, publish_account_name, publish_enabled, publish_verified_at, publish_health";
+  "id, client_id, platform, external_account_id, display_name, publish_provider, publish_account_id, publish_page_id, publish_account_name, publish_enabled, publish_verified_at, publish_health, publish_reels_enabled";
 
 const POST_COLS =
   "id, client_id, platform, copy, review_status, publish_status, scheduled_at, publish_attempts, last_attempt_at, approved_snapshot, reviewed_at, external_post_id, social_account_id, publish_key";

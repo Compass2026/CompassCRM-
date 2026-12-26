@@ -27,10 +27,11 @@
 
 import { MAX_ATTEMPTS, nextRetryAt, STUCK_AFTER_MINUTES } from "./channel.ts";
 import {
-  chicago, generationOf, idempotencyKey, interpretCreate, interpretPost, mediaOf, PENDING_TOO_LONG_HOURS, planSend, sameContent, sha256Hex, sniffImage,
+  chicago, generationOf, idempotencyKey, interpretCreate, interpretPost, isReel, mediaOf, PENDING_TOO_LONG_HOURS, planSend, sameContent, sha256Hex, sniffImage,
   targetDrift, ZERNIO_PUBLISH_KEY_SECRET, ZERNIO_READ_KEY_SECRET,
   type Binding, type EntryMatch, type FacebookSnapshot, type MediaRef, type PostState, type ZPost,
 } from "./facebook.ts";
+import { measureVideo, reelVideoProblems, sha256Of, type VideoMeta } from "../_shared/video-meta.ts";
 import type { PostRow, RunRow, Store } from "./store.ts";
 import { createZernioPublisher, ZERNIO_BASE, type ZernioPublisher } from "./zernio.ts";
 
@@ -68,11 +69,11 @@ export type ZernioChannel = {
     duplicateOther: (postId: string) => string;
   };
   problems: (s: Snap) => { message: string }[];
-  bindingProblems: (post: { client_id: string; platform: string; social_account_id: string | null }, b: Binding | null) => string[];
+  bindingProblems: (post: { client_id: string; platform: string; social_account_id: string | null; post_type?: string | null }, b: Binding | null) => string[];
   target: (b: Binding) => { accountId: string; locationId: string | null };
   // Which entry of a Zernio post is ours, for a destination (the binding's,
-  // or the one an in-flight request recorded).
-  match: (t: { accountId: string; locationId: string | null }) => EntryMatch;
+  // or the one an in-flight request recorded) and what was sent (a Reel).
+  match: (t: { accountId: string; locationId: string | null }, s: Snap, b: Binding | null) => EntryMatch;
   body: (s: Snap, b: Binding, mediaUrl: string | null) => { content: string };
   imageProblem: (bytes: Uint8Array, type: string | null) => string | null;
   // Posts of this channel the sweep reads back / retries, and whether a post
@@ -97,7 +98,7 @@ export type Fixture = {
 const POST_TASK_KEYS = ["publisher_fix_post", "publisher_failed", "publisher_check_post"];
 const Z = "zernio" as const;
 
-type Media = { ref: MediaRef; bytes: Uint8Array; type: string; hash: string };
+type Media = { ref: MediaRef; bytes: Uint8Array; type: string; hash: string; video?: VideoMeta };
 
 export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
   const { store, at } = ctx;
@@ -145,8 +146,20 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     return !!b && b.client_id === p.client_id && b.publish_provider === "zernio" && !!b.publish_account_id && b.publish_enabled;
   }
 
-  async function loadMedia(ref: MediaRef): Promise<Media | { problem: string; fix: boolean }> {
+  async function loadMedia(ref: MediaRef, reel: boolean): Promise<Media | { problem: string; fix: boolean }> {
     const d = await store.download(ref.bucket, ref.storage_path);
+    if (reel) {
+      if (!d) return { problem: "Could not read the approved video from storage.", fix: false };
+      const hash = await sha256Of(d.bytes);
+      if (hash !== ref.content_hash) {
+        return { problem: `The stored video is not the one approved (sha256 ${hash.slice(0, 12)}…, approved ${ref.content_hash.slice(0, 12)}…).`, fix: true };
+      }
+      // Measured again from these bytes; the type never comes from a name.
+      const v = measureVideo(d.bytes);
+      const problems = v.ok ? reelVideoProblems(v.meta) : [v.reason];
+      if (!v.ok || problems.length) return { problem: problems.join(" "), fix: true };
+      return { ref, bytes: d.bytes, type: "video/mp4", hash, video: v.meta };
+    }
     if (!d) return { problem: "Could not read the approved image from storage.", fix: false };
     const hash = await sha256Hex(d.bytes);
     if (hash !== ref.content_hash) {
@@ -188,7 +201,7 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
       return null;
     }
     const binding = await accountOf(snap.social_account_id);
-    const bp = ch.bindingProblems({ client_id: p.client_id, platform: p.platform, social_account_id: snap.social_account_id ?? null }, binding);
+    const bp = ch.bindingProblems({ client_id: p.client_id, platform: p.platform, social_account_id: snap.social_account_id ?? null, post_type: snap.post_type }, binding);
     if (bp.length) {
       const unbound = !binding || !binding.publish_account_id;
       const task_id = unbound && binding?.client_id === p.client_id ? await connectTask(p.client_id, bp.join(" ")) : null;
@@ -208,7 +221,7 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     let media: Media | null = null;
     const ref = mediaOf(snap)[0];
     if (ref) {
-      const m = await loadMedia(ref);
+      const m = await loadMedia(ref, isReel(snap));
       if ("problem" in m) {
         if (m.fix) await fixPost(p, mode, m.problem);
         else await blockOnce(p, mode, m.problem);
@@ -273,7 +286,7 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
   async function send(p: PostRow, mode: Mode, g: { snap: Snap; binding: Binding; z: ZernioPublisher }, generation: number, mediaUrl: string | null) {
     const target = targetFields(g.binding);
     const account = target.target_account_id;
-    const m = ch.match(ch.target(g.binding));
+    const m = ch.match(ch.target(g.binding), g.snap, g.binding);
     const key = idempotencyKey(p.publish_key!, generation);
     const body = ch.body(g.snap, g.binding, mediaUrl);
     await zrun(p, mode, { outcome: "uncertain", detail: "Sent to Zernio; waiting for its answer.", request_key: key, provider_media_url: mediaUrl, ...target });
@@ -321,7 +334,7 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     }
     const up = await z.upload(j.uploadUrl, m.bytes, m.type);
     if (!up.ok) {
-      await failure(p, mode, { detail: `The image upload to Zernio failed: ${up.message}`, transient: true, http_status: up.status, target });
+      await failure(p, mode, { detail: `The ${m.video ? "video" : "image"} upload to Zernio failed: ${up.message}`, transient: true, http_status: up.status, target });
       return null;
     }
     return j.publicUrl;
@@ -344,7 +357,7 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     const row = c.row;
     const target = targetFields(g.binding);
     const account = target.target_account_id;
-    const m = ch.match(ch.target(g.binding));
+    const m = ch.match(ch.target(g.binding), g.snap, g.binding);
     const runs = await store.zernioRuns(row.id);
     const drift = targetDrift(runs, row.publish_key!, ch.target(g.binding));
     if (drift) { await needsPerson(row, mode, drift); return true; }
@@ -368,7 +381,7 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     }
     let mediaUrl = plan.mediaUrl;
     if (g.media && !(plan.sameKey && mediaUrl)) {
-      if (plan.sameKey) { await needsPerson(row, mode, "An earlier request has no answer and its image link was not recorded; a re-send could differ."); return true; }
+      if (plan.sameKey) { await needsPerson(row, mode, "An earlier request has no answer and its media link was not recorded; a re-send could differ."); return true; }
       mediaUrl = await upload(row, mode, g.z, g.media, target);
       if (!mediaUrl) return true;
     }
@@ -381,7 +394,7 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
   // by another transport, and the approval and grounding as the claim would
   // check them now. Null = all open.
   async function resendProblem(p: PostRow, snap: Snap, binding: Binding | null): Promise<string | null> {
-    const bp = ch.bindingProblems({ client_id: p.client_id, platform: p.platform, social_account_id: snap.social_account_id ?? null }, binding);
+    const bp = ch.bindingProblems({ client_id: p.client_id, platform: p.platform, social_account_id: snap.social_account_id ?? null, post_type: snap.post_type }, binding);
     if (bp.length) return bp.join(" ");
     const problems = ch.problems(snap);
     if (problems.length) return `Not publishable as approved: ${problems.map((x) => x.message).join(" ")}`;
@@ -411,7 +424,7 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
       if (!dest) continue;
       const target = fieldsOf(dest);
       const account = dest.accountId;
-      const m = ch.match(dest);
+      const m = ch.match(dest, snap, binding);
       const stale = !p.last_attempt_at || Date.parse(p.last_attempt_at) <= at.getTime() - STUCK_AFTER_MINUTES * 60_000;
       if (bound) {
         const drift = targetDrift(runs, p.publish_key, bound);
@@ -450,7 +463,7 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
       const closed = await resendProblem(p, snap, binding);
       if (closed) { await blockOnce(p, "sweep", `Not sent again: ${closed} The earlier request stays on record and is re-sent with the same key once this is fixed.`); continue; }
       const hasImage = mediaOf(snap).length > 0;
-      if (hasImage && !plan.mediaUrl) { await needsPerson(p, "sweep", "An earlier request has no answer and its image link was not recorded; a re-send could differ."); continue; }
+      if (hasImage && !plan.mediaUrl) { await needsPerson(p, "sweep", "An earlier request has no answer and its media link was not recorded; a re-send could differ."); continue; }
       await send(p, "sweep", { snap, binding: binding!, z }, plan.generation, plan.mediaUrl);
     }
 
@@ -515,10 +528,11 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     const problems = ch.problems(snap);
     check(`content publishable on ${ch.label} as approved`, problems.length === 0, problems.map((x) => x.message).join(" ") || undefined);
     const binding = await accountOf(snap.social_account_id);
-    const bp = ch.bindingProblems({ client_id: clientId, platform, social_account_id: snap.social_account_id ?? null }, binding);
+    const bp = ch.bindingProblems({ client_id: clientId, platform, social_account_id: snap.social_account_id ?? null, post_type: snap.post_type }, binding);
     check("account belongs to the same client", !!binding && binding.client_id === clientId);
     check("verified Zernio binding", !!binding?.publish_account_id && binding.publish_provider === "zernio");
     check("account publishing enabled", !!binding?.publish_enabled);
+    if (isReel(snap)) check("Reels switched on for this Page", !!binding?.publish_reels_enabled);
     check("binding gates", bp.length === 0, bp.join(" ") || undefined);
     if (post && ch.priorExecution) {
       const prior = await ch.priorExecution(post);
@@ -533,11 +547,12 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
     let media: Record<string, unknown> | null = null;
     const ref = mediaOf(snap)[0];
     if (ref) {
-      const m = ref.storage_path && /^[0-9a-f]{64}$/.test(ref.content_hash) ? await loadMedia(ref) : { problem: "no stored file or hash", fix: true };
+      const m = ref.storage_path && /^[0-9a-f]{64}$/.test(ref.content_hash) ? await loadMedia(ref, isReel(snap)) : { problem: "no stored file or hash", fix: true };
       media = "problem" in m
         ? { kind: ref.kind, id: ref.id, bucket: ref.bucket, storage_path: ref.storage_path, approved_sha256: ref.content_hash, ok: false, detail: m.problem }
-        : { kind: ref.kind, id: ref.id, bucket: ref.bucket, storage_path: ref.storage_path, approved_sha256: ref.content_hash, actual_sha256: m.hash, bytes: m.bytes.length, content_type: m.type, ok: true };
-      check("image bytes match the approved hash", media.ok as boolean, (media.detail as string) ?? undefined);
+        : { kind: ref.kind, id: ref.id, bucket: ref.bucket, storage_path: ref.storage_path, approved_sha256: ref.content_hash, actual_sha256: m.hash, bytes: m.bytes.length, content_type: m.type, ok: true,
+          ...(m.video ? { width: m.video.width, height: m.video.height, duration_ms: m.video.duration_ms, video_codec: m.video.video_codec, audio_codec: m.video.audio_codec } : {}) };
+      check(`${isReel(snap) ? "video" : "image"} bytes match the approved hash${isReel(snap) ? " and the Reel rules" : ""}`, media.ok as boolean, (media.detail as string) ?? undefined);
     }
 
     const placeholder = ref ? "https://media.zernio.com/temp/<uploaded at publish time>" : null;
@@ -556,7 +571,7 @@ export function createZernioPath(ctx: ZernioCtx, ch: ZernioChannel) {
         method: "POST", url: `${ZERNIO_BASE}/v1/posts`,
         headers: { Authorization: `Bearer [${ZERNIO_PUBLISH_KEY_SECRET}]`, "Content-Type": "application/json", "Idempotency-Key": idempotencyKey(publishKey, 1) },
         body,
-        steps: ref ? ["POST /v1/media/presign", "PUT <presigned uploadUrl> (image bytes, no key)", "POST /v1/posts"] : ["POST /v1/posts"],
+        steps: ref ? ["POST /v1/media/presign", `PUT <presigned uploadUrl> (${isReel(snap) ? "video" : "image"} bytes, no key)`, "POST /v1/posts"] : ["POST /v1/posts"],
       } : null,
       exact_copy: snap.copy ?? null,
       timing: nowKind

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { BRAND_BUCKET, SIGNED_URL_TTL } from "@/lib/brand";
 import { isUuid } from "@/lib/tasks";
+import { isVideoMedia } from "@/lib/reels";
 import {
   REVIEW_STAGES,
   centralDay,
@@ -75,7 +76,7 @@ export default async function ReviewPage({
           publishes. <strong>Reject</strong> sends it back with your feedback; the same copy or image cannot come back unchanged.
         </p>
         {error && <p role="alert" className="text-sm text-red-700">{error.message}</p>}
-        {signError && <p role="alert" className="text-sm text-red-700">Images could not be signed: {signError}</p>}
+        {signError && <p role="alert" className="text-sm text-red-700">Images and videos could not be signed: {signError}</p>}
       </div>
 
       <nav aria-label="Stages" className="flex flex-wrap gap-2 text-sm">
@@ -126,6 +127,8 @@ export default async function ReviewPage({
                     : `/clients/${i.client_id}/creative/${m.asset_id}`,
                   width: m.width,
                   height: m.height,
+                  video: isVideoMedia(m),
+                  durationMs: m.duration_ms ?? null,
                 }))}
               />
             ))}

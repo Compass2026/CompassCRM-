@@ -10,7 +10,7 @@
 //   account and never enables publishing.
 
 import {
-  bindingProblems, buildCreateBody, facebookProblems, IMAGE_TYPES, summarizeHealth, ZERNIO_ACCOUNT_RE, ZERNIO_PUBLISH_KEY_SECRET,
+  bindingProblems, buildCreateBody, facebookProblems, IMAGE_TYPES, isReel, summarizeHealth, ZERNIO_ACCOUNT_RE, ZERNIO_PUBLISH_KEY_SECRET,
   type Answer, type Binding, type EntryMatch,
 } from "./facebook.ts";
 import { createZernioPath, type Snap, type ZernioChannel, type ZernioCtx } from "./zernio-path.ts";
@@ -59,7 +59,7 @@ export function createFacebookPath(ctx: FacebookCtx) {
     problems: (s) => facebookProblems(s),
     bindingProblems,
     target: (b) => ({ accountId: b.publish_account_id!, locationId: null }),
-    match: () => FACEBOOK_MATCH,
+    match: (_t, s, b) => (isReel(s) ? { platform: "facebook", label: "Facebook Reel", reel: true, reelPageId: b?.publish_page_id ?? null } : FACEBOOK_MATCH),
     body: (s, b, url) => buildCreateBody(s, b, url),
     imageProblem: (_bytes, type) => (!type || !IMAGE_TYPES[type] ? "The image is not a JPEG, PNG or WebP file." : null),
     publishing: () => store.publishingFacebookPosts(),
@@ -82,7 +82,7 @@ export function createFacebookPath(ctx: FacebookCtx) {
       return v;
     },
     fixture: (f, { assets, creative }) => ({
-      platform: "facebook", social_account_id: f.social_account_id, post_type: "standard", copy: f.copy, cta_type: null, cta_url: null,
+      platform: "facebook", social_account_id: f.social_account_id, post_type: f.post_type === "reel" ? "reel" : "standard", copy: f.copy, cta_type: null, cta_url: null,
       offer: null, assets, ...(creative.length ? { creative } : {}),
     }) as Snap,
   };

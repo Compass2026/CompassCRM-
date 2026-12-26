@@ -58,3 +58,15 @@ test("Facebook: Publish now only when the switch, pilot list and the Page's enab
   assert.ok(availableActions({ ...approved, zernio_ready: false }).includes("mark_published"));
   assert.ok(availableActions({ ...approved, platform: "google_business" }).includes("publish_now"), "Business Profile unchanged");
 });
+
+test("a Reel routes to Zernio only while its Page's Reels switch is on; feed posts ignore the switch", () => {
+  const binding = { id: "acc", client_id: "c", platform: "facebook", external_account_id: "1", publish_provider: "zernio", publish_account_id: "e1e1e1e1e1e1e1e1e1e1e1e1", publish_page_id: "1",
+    publish_account_name: "P", publish_enabled: true, publish_verified_at: "2026-12-01T00:00:00Z", publish_health: { status: "healthy" }, publish_reels_enabled: false };
+  const settings = { enabled: true, clients: ["c"] };
+  const post = { platform: "facebook", client_id: "c", social_account_id: "acc", post_type: "reel" };
+  const off = zernioRoute(post, binding, settings);
+  assert.equal(off.ready, false);
+  assert.match(off.reasons.join(" "), /Reels are switched off/);
+  assert.equal(zernioRoute(post, { ...binding, publish_reels_enabled: true }, settings).ready, true);
+  assert.equal(zernioRoute({ ...post, post_type: "standard" }, binding, settings).ready, true);
+});

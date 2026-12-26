@@ -20,6 +20,7 @@ decides what is posted, where and when. Zernio is transport only.
 | `google_business`, when its approved snapshot names a location or its client's Business Profile transport is `zernio` | Zernio only (`gbp-path.ts`); refused there when anything is missing, never sent to Google. See [Business Profile through Zernio](#business-profile-through-zernio). |
 | Any other `google_business` | The direct Google path, unchanged (0046). |
 | `facebook`, with all of the following holding: the publisher is on, the client is on the pilot list, and the post's Page has a verified Zernio binding of the same client that is switched on | Zernio (`supabase/functions/post-publisher/facebook-path.ts`). |
+| A Facebook Reel (`post_type = 'reel'`), when all of the above hold **and** Reels are switched on for that Page | Zernio, as a Reel. See [Facebook Reels](#facebook-reels). |
 | Any other `facebook` post, and Instagram / LinkedIn / X / TikTok | The "post this by hand" reminder, unchanged. |
 
 ## The binding
@@ -690,3 +691,56 @@ brief leaves out `address_line1`, the prompt forbids addresses, the linter
 catches them, and the Creative Engine blocks them. Only Settings' verify list
 shows what Zernio reports for a location.
 
+
+## Facebook Reels
+
+Written Dec 25 2026: migration `20261225190000_facebook_reels.sql`,
+`source-assets` v3 and the `post-publisher` changes. **Not applied, not
+deployed.** One vertical MP4 per Reel, on the same draft → review → approval
+→ schedule → publisher → receipt path as every other Facebook post.
+
+- **The request** is the feed request with one video and the Reel type:
+  `mediaItems: [{type: "video", url}]` and
+  `platformSpecificData: {pageId, contentType: "reel"}`, `publishNow: true`
+  (Compass keeps the schedule). Text and image requests are unchanged.
+- **The video:** MP4, H.264 with AAC (or no) sound, 9:16, at least 540×960,
+  3–90 seconds, at most 50 MB. `_shared/video-meta.ts` reads this from the
+  stored bytes; the file name and the browser's type are never trusted. The
+  database repeats the rules (`reel_video_problems`, same cases in
+  `tests/fixtures/reel-video-cases.json`).
+- **Upload:** the post page's uploader sends the file straight to private
+  storage through a one-time link; `source-assets` `register` re-hashes and
+  measures it before it can be attached.
+- **Review** plays the stored video. Only a person signed in to Compass
+  approves a Reel: Executive OS's delegated approval is refused
+  (`reel_review`), because it cannot show the video.
+- **The approval** pins the video's sha256, the copy and the Page. The
+  publisher re-hashes and re-measures the bytes before sending them.
+- **The switch:** `social_accounts.publish_reels_enabled`, per Page, off
+  everywhere. A team admin turns it on in Settings › Publisher
+  (`publisher_set_reels_enabled`), and only once that Page's binding is
+  verified, enabled and healthy and one of its Reels is approved. Changing
+  the bound account clears it. Ordinary posts never read it.
+- **The receipt** must name the same account, the same Page and
+  `contentType: "reel"`; anything else goes to a person. Idempotency, 409
+  and timeout handling are the feed path's.
+- **Dry run:** `{mode: "preflight", post_id | fixture}`. Zernio's own
+  `dryRun` covers TikTok only, so ours stops before any write.
+- **Not included:** Instagram Reels, thumbnails, Reel drafts by the AI
+  Drafter, and Reel opportunities from the Authority engine (it recommends
+  no Facebook posts). A Reel still passes the same service, keyword, claim
+  and promotion-hold gates.
+- **Tests:** `tests/video-meta.test.mjs`, the Reel cases in
+  `post-publisher-zernio` and `source-assets`, the sandbox's
+  `facebook_reels.test.sql`, `npm run test:reels-ui` (upload, playback,
+  approval, switch, schedule and receipt in a browser; only Zernio is fake).
+
+**Deployment order:** apply the migration, then merge (the app deploys), then
+deploy `post-publisher` and `source-assets` from main. The app and
+`post-publisher` read the new column, so never before the migration.
+Then, for the pilot client: draft a Reel, upload, approve it in Review, run
+the preflight, switch Reels on for its Page, schedule.
+
+**Rollback:** switch Reels off for the Page, redeploy the previous
+functions, then `supabase/rollback/20261225190000_facebook_reels.down.sql`,
+which refuses while any Reel, video measurement or switch history exists.

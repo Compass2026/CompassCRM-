@@ -7,6 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { measure, jpegOrientation, sha256Hex, sniffImageType } from "../supabase/functions/_shared/image-meta.ts";
 import { inspect, importSuggestion, summarize } from "../supabase/functions/source-assets/plan.ts";
 import { createSourceAssets, MAX_ASSETS } from "../supabase/functions/source-assets/handler.ts";
@@ -336,4 +337,47 @@ test("register refuses bytes that do not hash to their address, or are another t
   assert.deepEqual(r.results.map((x) => x.code), ["hash_mismatch", "type_mismatch"]);
   assert.equal(calls.inserts.length, 0);
   assert.equal(calls.record.length, 0);
+});
+
+// ── v3: a Facebook Reel's MP4 ───────────────────────────────────────────────
+const video = (n) => new Uint8Array(readFileSync(new URL(`./fixtures/reels/${n}`, import.meta.url)));
+const reelFile = (b, over = {}) => ({ sha256: hex(b), content_type: "video/mp4", file_name: "kitchen.mp4", label: "Kitchen reveal", kind: "video", provenance: { origin: "team_upload" }, ...over });
+const reelPath = (b) => `${CLIENT}/upload/${hex(b)}.mp4`;
+
+test("REEL register: the stored MP4 is read back, measured and filed as an unreviewed video", async () => {
+  const b = video("good.mp4");
+  const { fn, calls } = uploads({ [reelPath(b)]: b });
+  const slot = await (await fn.handle(req({ mode: "upload_slot", client_id: CLIENT, files: [{ sha256: "b".repeat(64), content_type: "video/mp4" }] }))).json();
+  assert.equal(slot.slots[0].storage_path, `${CLIENT}/upload/${"b".repeat(64)}.mp4`);
+  const r = await (await fn.handle(req({ mode: "register", client_id: CLIENT, files: [reelFile(b)] }))).json();
+  assert.equal(r.summary.registered, 1, JSON.stringify(r));
+  assert.deepEqual([calls.inserts[0].kind, calls.inserts[0].mime_type, calls.inserts[0].width, calls.inserts[0].height], ["video", "video/mp4", 540, 960]);
+  assert.match(calls.inserts[0].notes, /^Uploaded by the Compass team/);
+  const m = calls.record[0];
+  assert.deepEqual([m.content_hash, m.content_type, m.duration_ms, m.video_codec, m.audio_codec, m.byte_size], [hex(b), "video/mp4", 3500, "avc1", "mp4a", b.length]);
+});
+
+test("REEL register refuses what is not a Reel, wrong bytes, and a video filed as a graphic", async () => {
+  for (const [name, why] of [["square.mp4", /9:16/], ["short.mp4", /3 to 90 seconds/], ["fragmented.mp4", /fragmented/], ["quicktime.mov", /QuickTime/]]) {
+    const b = video(name);
+    const { fn, calls } = uploads({ [reelPath(b)]: b });
+    const r = await (await fn.handle(req({ mode: "register", client_id: CLIENT, files: [reelFile(b)] }))).json();
+    assert.equal(r.results[0].status, "refused", name);
+    assert.match(r.results[0].detail, why);
+    assert.equal(calls.inserts.length, 0);
+  }
+  const b = video("good.mp4");
+  const swapped = uploads({ [reelPath(b)]: video("rotated.mp4") });
+  assert.equal((await (await swapped.fn.handle(req({ mode: "register", client_id: CLIENT, files: [reelFile(b)] }))).json()).results[0].code, "hash_mismatch");
+  for (const f of [reelFile(b, { kind: "social_post" }), reelFile(b, { content_type: "image/png" }), { ...FILE, provenance: { origin: "team_upload" } }]) {
+    assert.equal((await swapped.fn.handle(req({ mode: "register", client_id: CLIENT, files: [f] }))).status, 400);
+  }
+});
+
+test("REEL inventory: a stored video is measured; an MP4 filed as a photo stays unsupported", async () => {
+  const b = video("good.mp4");
+  const e = await inspect(row({ kind: "video", storage_path: reelPath(b), width: null, height: null, mime_type: "video/mp4" }), { ok: true, bytes: b });
+  assert.equal(e.action, "record"); assert.equal(e.measured.duration_ms, 3500);
+  const wrong = await inspect(row({ storage_path: reelPath(b), mime_type: "video/mp4" }), { ok: true, bytes: b });
+  assert.equal(wrong.action, "skip");
 });

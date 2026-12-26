@@ -7,6 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createPostPublisher } from "../supabase/functions/post-publisher/handler.ts";
 import {
   buildCreateBody, idempotencyKey, interpretCreate, interpretPost, planSend, sniffImage,
@@ -660,4 +661,145 @@ test("REVIEW: a Page switched off after a timeout suppresses the same-key re-sen
   assert.equal(z.creates[1].key, z.creates[0].key);
   assert.equal(z.posts.size, 1);
   assert.equal(s.posts.get("p1").publish_status, "published");
+});
+
+// ── Facebook Reels (20261225190000) ─────────────────────────────────────────
+const reelFile = (n) => new Uint8Array(readFileSync(new URL(`./fixtures/reels/${n}`, import.meta.url)));
+const REEL = reelFile("good.mp4");
+const sha = (b) => createHash("sha256").update(b).digest("hex");
+const REEL_PATH = `${LUCAS}/upload/${sha(REEL)}.mp4`;
+const reelAsset = (bytes = REEL, path = REEL_PATH) => ({ brand_asset_id: "ba-reel", sort_order: 1, role: "media", storage_path: path, content_hash: sha(bytes) });
+const reelPost = (id, o = {}) => fbPost(id, { ...o, snapshot: { post_type: "reel", assets: [reelAsset()], ...o.snapshot } });
+const reelsOn = (o = {}) => binding({ publish_reels_enabled: true, ...o });
+const reelSetup = (o = {}, z = {}) => setup({ posts: [reelPost("p1")], accounts: [reelsOn()], files: { [`brand-assets/${REEL_PATH}`]: REEL }, ...o }, z);
+// What Zernio really echoes: the platform data as sent.
+const echo = (data = { pageId: PAGE, contentType: "reel" }) => (n) => ({ status: "published", platformSpecificData: data, platformPostId: `${PAGE}_99${n}`,
+  platformPostUrl: `https://www.facebook.com/reel/99${n}`, publishedAt: NOW.toISOString() });
+
+test("REEL: one MP4 goes out as a video item with contentType reel on the bound Page, and the receipt is recorded", async () => {
+  const { pub, s, z } = reelSetup({}, { platformResult: echo() });
+  await pub.tick({ mode: "tick" });
+  assert.equal(z.uploads.length, 1);
+  assert.equal(z.uploads[0].type, "video/mp4");
+  assert.deepEqual(z.uploads[0].bytes, REEL);
+  assert.match(z.uploads[0].url, /\.mp4\?/);
+  assert.equal(z.creates.length, 1);
+  assert.deepEqual(z.creates[0].body, {
+    content: COPY, publishNow: true,
+    platforms: [{ platform: "facebook", accountId: ZACC, platformSpecificData: { pageId: PAGE, contentType: "reel" } }],
+    mediaItems: [{ type: "video", url: z.creates[0].body.mediaItems[0].url }],
+  });
+  assert.match(z.creates[0].body.mediaItems[0].url, /^https:\/\/media\.zernio\.com\/.*\.mp4$/);
+  const p = s.posts.get("p1");
+  assert.deepEqual([p.publish_status, p.published_url, p.external_post_id], ["published", "https://www.facebook.com/reel/991", `${PAGE}_991`]);
+  assert.deepEqual(s.runs.map((r) => r.outcome), ["uncertain", "published"]);
+  assert.equal(z.creates[0].key, `compass-${PK}-g1`);
+});
+
+test("REEL: with Reels off for the Page nothing reaches Zernio, and an image post on the same Page still publishes", async () => {
+  const { pub, s, z } = reelSetup({ accounts: [binding()] });
+  await pub.tick({ mode: "tick" });
+  assert.equal(zernioWrites(z).length, 0);
+  assert.notEqual(s.posts.get("p1").publish_status, "published");
+  assert.match(s.runs.at(-1).detail, /Reels are switched off/);
+  const img = { brand_asset_id: "ba-edge", sort_order: 1, role: "media", storage_path: IMG_PATH, content_hash: JPEG_HASH };
+  const other = setup({ posts: [fbPost("p2", { snapshot: { assets: [img] } })] });
+  await other.pub.tick({ mode: "tick" });
+  assert.equal(other.s.posts.get("p2").publish_status, "published");
+  assert.deepEqual(other.z.creates[0].body.platforms[0].platformSpecificData, { pageId: PAGE });
+  assert.equal(other.z.creates[0].body.mediaItems[0].type, "image");
+});
+
+for (const [label, bytes, why] of [
+  ["changed bytes", null, /not the one approved/],
+  ["a square video", reelFile("square.mp4"), /vertical 9:16/],
+  ["a 1.5 second video", reelFile("short.mp4"), /3 to 90 seconds/],
+  ["an image under an .mp4 name", JPEG, /MP4/i],
+]) {
+  test(`REEL: ${label} is never uploaded`, async () => {
+    const stored = bytes ?? reelFile("rotated.mp4");
+    const { pub, s, z } = reelSetup({
+      posts: [reelPost("p1", { snapshot: { assets: [reelAsset(bytes ?? REEL)] } })], files: { [`brand-assets/${REEL_PATH}`]: stored } });
+    await pub.tick({ mode: "tick" });
+    assert.equal(zernioWrites(z).length, 0);
+    assert.match(s.runs.at(-1).detail, why);
+    assert.notEqual(s.posts.get("p1").publish_status, "published");
+  });
+}
+
+test("REEL: no video, two items, or a button is refused before anything is sent", async () => {
+  for (const snap of [{ assets: [] }, { assets: [reelAsset(), { ...reelAsset(), brand_asset_id: "b2", sort_order: 2 }] }, { cta_type: "LEARN_MORE", cta_url: "https://x.test/" }]) {
+    const { pub, z } = reelSetup({ posts: [reelPost("p1", { snapshot: snap })] });
+    await pub.tick({ mode: "tick" });
+    assert.equal(zernioWrites(z).length, 0, JSON.stringify(snap));
+  }
+});
+
+for (const [label, data] of [["an ordinary feed post", { pageId: PAGE }], ["another Page", { pageId: "999000111", contentType: "reel" }], ["a story", { pageId: PAGE, contentType: "story" }]]) {
+  test(`REEL: a receipt for ${label} is never recorded as this Reel and never re-sent`, async () => {
+    const { pub, s, z } = reelSetup({}, { platformResult: echo(data) });
+    await pub.tick({ mode: "tick" });
+    for (let i = 0; i < 3; i++) { s.now = new Date(s.now.getTime() + 15 * 60_000); await pub.tick({ mode: "tick" }); }
+    assert.notEqual(s.posts.get("p1").publish_status, "published");
+    assert.equal(new Set(z.creates.map((c) => c.key)).size, 1, "never a second generation");
+    assert.equal(z.posts.size, 1);
+  });
+}
+
+test("REEL: a timeout re-sends the same key and records the one Reel", async () => {
+  const { pub, s, z } = reelSetup({}, { platformResult: echo(), script: [{ throw: "The operation was aborted due to timeout" }] });
+  await pub.tick({ mode: "tick" });
+  assert.equal(s.posts.get("p1").publish_status, "publishing");
+  s.now = new Date(NOW.getTime() + 11 * 60_000);
+  await pub.tick({ mode: "tick" });
+  assert.equal(s.posts.get("p1").publish_status, "published");
+  assert.deepEqual(z.creates.map((c) => c.key), [`compass-${PK}-g1`, `compass-${PK}-g1`]);
+  assert.deepEqual(z.creates[1].body, z.creates[0].body, "the same request");
+});
+
+test("REEL: Reels switched off after a timeout suppresses the re-send", async () => {
+  const { pub, s, z } = reelSetup({}, { script: [{ throw: "The operation was aborted due to timeout" }] });
+  await pub.tick({ mode: "tick" });
+  s.accounts.get(FB_ACC).publish_reels_enabled = false;
+  s.now = new Date(NOW.getTime() + 11 * 60_000);
+  await pub.tick({ mode: "tick" });
+  assert.equal(z.creates.length, 1);
+});
+
+test("REEL: a 409 duplicate is reconciled only when Zernio says it is a Reel on this Page", async () => {
+  for (const [data, want] of [[{ pageId: PAGE, contentType: "reel" }, "published"], [{ pageId: PAGE }, null], [undefined, null]]) {
+    const { pub, s, z } = reelSetup({}, { script: [{ status: 409, body: { error: "duplicate", existingPostId: "zpdup0000000000000000001" } }] });
+    z.getOverride.set("zpdup0000000000000000001", { _id: "zpdup0000000000000000001", content: COPY, status: "published",
+      platforms: [{ platform: "facebook", accountId: { _id: ZACC }, ...(data ? { platformSpecificData: data } : {}), status: "published", platformPostId: `${PAGE}_5`, platformPostUrl: "https://www.facebook.com/reel/5", publishedAt: NOW.toISOString() }] });
+    await pub.tick({ mode: "tick" });
+    const got = s.posts.get("p1").publish_status;
+    if (want) assert.equal(got, want, JSON.stringify(s.runs.map((r) => [r.outcome, r.detail]))); else assert.notEqual(got, "published", JSON.stringify(data));
+    assert.equal(z.creates.length, 1);
+  }
+});
+
+test("REEL: a feed post is never reconciled to a Reel with the same words", async () => {
+  const { pub, s, z } = setup({ posts: [fbPost("p1")] }, { script: [{ status: 409, body: { error: "duplicate", existingPostId: "zpdup0000000000000000002" } }] });
+  z.getOverride.set("zpdup0000000000000000002", { _id: "zpdup0000000000000000002", content: COPY, status: "published",
+    platforms: [{ platform: "facebook", accountId: { _id: ZACC }, platformSpecificData: { pageId: PAGE, contentType: "reel" }, status: "published", platformPostId: "x", platformPostUrl: "https://www.facebook.com/reel/6", publishedAt: NOW.toISOString() }] });
+  await pub.tick({ mode: "tick" });
+  assert.notEqual(s.posts.get("p1").publish_status, "published");
+});
+
+test("REEL dry run: the preflight writes nothing, measures the stored video and shows the exact request", async () => {
+  const { pub, s, z } = reelSetup({ posts: [], accounts: [binding()] });
+  s.settings = { enabled: true, clients: [LUCAS] };
+  const store = { brandAsset: async (id) => (id === "ba-reel" ? { id, client_id: LUCAS, storage_path: REEL_PATH, content_hash: sha(REEL), mime_type: "video/mp4" } : null) };
+  const { store: base } = fakeStore({ accounts: [binding()], files: { [`brand-assets/${REEL_PATH}`]: REEL } });
+  const p2 = createPostPublisher({ store: { ...base, ...store }, fetch: z.fetch, now: () => NOW });
+  const r = await (await call(p2, { mode: "preflight", fixture: { client_id: LUCAS, social_account_id: FB_ACC, copy: COPY, brand_asset_id: "ba-reel", post_type: "reel" } })).json();
+  assert.equal(r.writes, false);
+  assert.equal(r.would_publish, false);
+  assert.ok(r.blocking.includes("Reels switched on for this Page"), JSON.stringify(r.blocking));
+  assert.deepEqual([r.media.ok, r.media.actual_sha256, r.media.content_type, r.media.width, r.media.height, r.media.duration_ms], [true, sha(REEL), "video/mp4", 540, 960, 3500]);
+  assert.deepEqual(r.request.body.platforms[0].platformSpecificData, { pageId: PAGE, contentType: "reel" });
+  assert.equal(r.request.body.mediaItems.length, 1);
+  assert.equal(r.request.body.mediaItems[0].type, "video");
+  assert.equal(zernioWrites(z).length, 0);
+  assert.ok(pub);
 });

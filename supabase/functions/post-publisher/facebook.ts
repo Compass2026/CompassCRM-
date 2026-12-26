@@ -4,7 +4,8 @@
 //
 // Everything is built from the post's approved snapshot (0045) and the
 // account's explicit binding — never from the live row, never from a search
-// of Zernio. v1 is Facebook feed posts only: text, or text with one image.
+// of Zernio. Facebook feed posts (text, or text with one image) and Reels
+// (post_type `reel`: exactly one vertical MP4).
 
 import type { Snapshot } from "./channel.ts";
 
@@ -34,9 +35,13 @@ export type Binding = {
   publish_enabled: boolean;
   publish_verified_at: string | null;
   publish_health: { status?: string } | null;
+  // Facebook Reels, per Page, off by default (publisher_set_reels_enabled).
+  publish_reels_enabled?: boolean;
 };
 
-// The one image a v1 post may carry: a brand asset or a Creative Engine asset
+export const isReel = (s: { platform?: string | null; post_type?: string | null }) => s.platform === "facebook" && s.post_type === "reel";
+
+// The one image (or, for a Reel, the one video) a post may carry: a brand asset or a Creative Engine asset
 // from the approved snapshot, with the hash it was approved with.
 export type MediaRef = { kind: "brand" | "creative"; id: string; bucket: "brand-assets" | "creative-assets"; storage_path: string; content_hash: string };
 
@@ -61,10 +66,19 @@ export function facebookProblems(s: FacebookSnapshot): FbProblem[] {
   const copy = (s.copy ?? "").trim();
   if (!copy) add("no_copy", "The post has no text.");
   else if (copy.length > FACEBOOK_MAX_CHARS) add("too_long", `Facebook posts are at most ${FACEBOOK_MAX_CHARS} characters.`);
-  if (s.post_type && s.post_type !== "standard") add("post_type", "Only standard Facebook posts are published in v1 (no offer posts).");
+  const reel = s.post_type === "reel";
+  if (s.post_type && s.post_type !== "standard" && !reel) add("post_type", "Only standard Facebook posts and Reels are published (no offer posts).");
   if (s.cta_type) add("cta", "Facebook posts carry no Business Profile button; reopen the post and clear the button.");
   if (!s.social_account_id) add("no_account", "The post names no Facebook Page; reopen it and attach the client's Page.");
   const media = mediaOf(s);
+  if (reel) {
+    if (media.length !== 1 || media[0].kind !== "brand") add("reel_media", "A Reel carries exactly one uploaded video.");
+    for (const m of media.slice(0, 1)) {
+      if (!m.storage_path) add("video_unstored", "The video has no stored file.");
+      if (!/^[0-9a-f]{64}$/.test(m.content_hash)) add("video_unhashed", "The video has no recorded hash to check it against.");
+    }
+    return out;
+  }
   if (media.length > 1) add("too_many_images", "v1 publishes one image at most; remove the others.");
   for (const m of media.slice(0, 1)) {
     if (!m.storage_path) add("image_unstored", "The image has no stored file.");
@@ -74,7 +88,7 @@ export function facebookProblems(s: FacebookSnapshot): FbProblem[] {
 }
 
 // Why this post may not go to this binding. Empty = it may.
-export function bindingProblems(post: { client_id: string; platform: string; social_account_id: string | null }, b: Binding | null): string[] {
+export function bindingProblems(post: { client_id: string; platform: string; social_account_id: string | null; post_type?: string | null }, b: Binding | null): string[] {
   if (!post.social_account_id) return ["The post names no Facebook Page."];
   if (!b) return ["The post's Facebook Page is not in Compass."];
   const out: string[] = [];
@@ -85,6 +99,7 @@ export function bindingProblems(post: { client_id: string; platform: string; soc
   } else {
     if (!b.publish_page_id || b.publish_page_id !== b.external_account_id) out.push("The Zernio binding names a different Page.");
     if (!b.publish_enabled) out.push("Publishing to this Facebook Page is switched off (Settings → Publisher).");
+    if (isReel(post) && !b.publish_reels_enabled) out.push("Reels are switched off for this Facebook Page (Settings → Publisher).");
     if (b.publish_health?.status === "error") out.push("Zernio reported this account unhealthy at the last check; verify it again.");
   }
   return out;
@@ -100,26 +115,28 @@ export function idempotencyKey(publishKey: string, generation: number): string {
 
 export type CreateBody = {
   content: string;
-  platforms: { platform: "facebook"; accountId: string; platformSpecificData: { pageId: string } }[];
-  mediaItems?: { type: "image"; url: string }[];
+  platforms: { platform: "facebook"; accountId: string; platformSpecificData: { pageId: string; contentType?: "reel" } }[];
+  mediaItems?: { type: "image" | "video"; url: string }[];
   publishNow: true;
 };
 
 // The exact request. Content is the approved copy, unchanged; the Page is
 // pinned so Zernio never falls back to an account's default Page.
-export function buildCreateBody(s: FacebookSnapshot, b: Binding, imageUrl: string | null): CreateBody {
+// A Reel is the same request with one video item and contentType `reel`.
+export function buildCreateBody(s: FacebookSnapshot, b: Binding, mediaUrl: string | null): CreateBody {
+  const reel = isReel(s);
   const body: CreateBody = {
     content: s.copy ?? "",
-    platforms: [{ platform: "facebook", accountId: b.publish_account_id!, platformSpecificData: { pageId: b.publish_page_id! } }],
+    platforms: [{ platform: "facebook", accountId: b.publish_account_id!, platformSpecificData: { pageId: b.publish_page_id!, ...(reel ? { contentType: "reel" as const } : {}) } }],
     publishNow: true,
   };
-  if (imageUrl) body.mediaItems = [{ type: "image", url: imageUrl }];
+  if (mediaUrl) body.mediaItems = [{ type: reel ? "video" : "image", url: mediaUrl }];
   return body;
 }
 
 // ── Reading Zernio's answers ─────────────────────────────────────────────────
 export type ZPlatform = {
-  platform?: string; accountId?: string | { _id?: string }; status?: string; platformSpecificData?: { locationId?: string; pageId?: string } | null;
+  platform?: string; accountId?: string | { _id?: string }; status?: string; platformSpecificData?: { locationId?: string; pageId?: string; contentType?: string } | null;
   platformPostId?: string | null; platformPostUrl?: string | null; publishedAt?: string | null;
   errorMessage?: string | null; errorCategory?: string | null; errorSource?: string | null;
 };
@@ -139,13 +156,23 @@ const accountOf = (p: ZPlatform) => (typeof p.accountId === "string" ? p.account
 // Which entry of a Zernio post is ours: the platform, the bound account and,
 // for a Business Profile, the location the request was pinned to (Zernio
 // echoes platformSpecificData back). `strict` also requires that echo — used
-// for a post Compass did not create itself (a 409 duplicate).
-export type EntryMatch = { platform: "facebook" | "googlebusiness"; locationId?: string | null; strict?: boolean; label?: string };
+// for a post Compass did not create itself (a 409 duplicate). For a Reel, an
+// echo must name the Reel and the pinned Page: a receipt for anything else is
+// a person's to look at, never recorded as this Reel. A duplicate that Zernio
+// calls a Reel is likewise never taken for an ordinary post.
+export type EntryMatch = { platform: "facebook" | "googlebusiness"; locationId?: string | null; reelPageId?: string | null; reel?: boolean; strict?: boolean; label?: string };
 const FACEBOOK_MATCH: EntryMatch = { platform: "facebook", label: "Facebook" };
 
 export function entryFor(post: ZPost | null | undefined, accountId: string, m: EntryMatch = FACEBOOK_MATCH): ZPlatform | null {
   return (post?.platforms ?? []).find((p) => {
     if (p.platform !== m.platform || accountOf(p) !== accountId) return false;
+    const echo = p.platformSpecificData;
+    if (m.reel) {
+      if (!echo) return !m.strict;
+      if (echo.contentType !== "reel") return false;
+      return echo.pageId ? !m.reelPageId || echo.pageId === m.reelPageId : !m.strict;
+    }
+    if (m.strict && echo?.contentType) return false;
     if (!m.locationId) return true;
     const echoed = p.platformSpecificData?.locationId ?? null;
     return echoed === m.locationId || (!m.strict && echoed === null);

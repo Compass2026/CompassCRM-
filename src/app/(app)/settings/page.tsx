@@ -70,7 +70,7 @@ export default async function SettingsPage({
   const [{ data: fbPages }, { data: gbpLocations }, { data: gbpTransports }, { data: zernioKey }, me] = await Promise.all([
     supabase
       .from("social_accounts")
-      .select("id, external_account_id, display_name, publish_account_id, publish_account_name, publish_enabled, publish_verified_at, publish_health, clients(name)")
+      .select("id, external_account_id, display_name, publish_account_id, publish_account_name, publish_enabled, publish_reels_enabled, publish_verified_at, publish_health, clients(name)")
       .eq("platform", "facebook"),
     supabase
       .from("social_accounts")
@@ -84,7 +84,7 @@ export default async function SettingsPage({
   const zernioRows: ZernioPageRow[] = (fbPages ?? [])
     .map((a) => ({
       id: a.id, client: a.clients?.name ?? "?", page_id: a.external_account_id, page_name: a.display_name,
-      account_id: a.publish_account_id, account_name: a.publish_account_name, enabled: a.publish_enabled,
+      account_id: a.publish_account_id, account_name: a.publish_account_name, enabled: a.publish_enabled, reels_enabled: a.publish_reels_enabled,
       verified_at: a.publish_verified_at, health: (a.publish_health as { status?: string } | null)?.status ?? null,
     }))
     .sort((x, y) => x.client.localeCompare(y.client));
