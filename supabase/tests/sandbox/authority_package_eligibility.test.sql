@@ -31,6 +31,23 @@ begin
  update client_authority_packages set source='owner_directive',source_ref='Synthetic existing client confirmation' where client_id=cid;
  assert authority_service_in_scope(cid);
  assert authority_eligible(cid);
+ -- All connections stay healthy. No package must fail before *any* task.
+ update authority_rollout set all_eligible=true;
+ delete from client_authority_packages where client_id=cid;
+ assert not authority_eligible(cid);
+ select count(*) into num from tasks where client_id=cid;
+ perform authority_run_daily();
+ assert (select count(*) from tasks where client_id=cid)=num;
+ assert not exists(select from content_plan_items where client_id=cid);
+ assert not exists(select from client_weekly_delivery_standards where client_id=cid);
+ insert into client_authority_packages(client_id,source,source_ref) values(cid,'owner_directive','Fictional verified scope');
+ insert into authority_work_exclusions values(cid,'Custom e-commerce scope',now());
+ assert not authority_eligible(cid);
+ perform authority_run_daily();
+ assert (select count(*) from tasks where client_id=cid)=num;
+ delete from authority_work_exclusions where client_id=cid;
+ update authority_rollout set all_eligible=false;
+ assert authority_eligible(cid);
  update authority_rollout set excluded_clients=array[cid];
  assert not authority_eligible(cid);
  update authority_rollout set excluded_clients='{}';

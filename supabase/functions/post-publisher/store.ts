@@ -98,12 +98,15 @@ export function createStore(supabase: Client) {
       return one(supabase.from("social_posts").select(POST_COLS).eq("id", id).maybeSingle());
     },
 
-    async dueGbpPosts(nowIso: string, limit: number): Promise<PostRow[]> {
-      return (await one<PostRow[]>(
-        supabase.from("social_posts").select(POST_COLS)
+    async dueGbpPosts(nowIso: string, limit: number, after?: PostRow): Promise<PostRow[]> {
+      let query = supabase.from("authority_publisher_due").select(POST_COLS)
           .eq("platform", "google_business").eq("publish_status", "scheduled").eq("review_status", "approved")
-          .lte("scheduled_at", nowIso).order("scheduled_at", { ascending: true }).limit(limit)
-      )) ?? [];
+          .lte("scheduled_at", nowIso).order("scheduled_at").order("id").limit(limit);
+      if (after) {
+        const time = after.scheduled_at!;
+        query = query.or(`scheduled_at.gt.${time},and(scheduled_at.eq.${time},id.gt.${after.id})`);
+      }
+      return (await one<PostRow[]>(query)) ?? [];
     },
 
     async stuckGbpPosts(beforeIso: string): Promise<PostRow[]> {
@@ -144,9 +147,9 @@ export function createStore(supabase: Client) {
       return ((data ?? []) as { outcome: string }[]).some((r) => r.outcome === "reminder_opened");
     },
 
-    async latestRun(postId: string): Promise<{ outcome: string; transient: boolean; detail: string | null } | null> {
+    async latestRun(postId: string): Promise<{ outcome: string; transient: boolean; detail: string | null; task_id: string | null } | null> {
       return one(
-        supabase.from("publisher_runs").select("outcome, transient, detail").eq("post_id", postId)
+        supabase.from("publisher_runs").select("outcome, transient, detail, task_id").eq("post_id", postId)
           .order("id", { ascending: false }).limit(1).maybeSingle()
       );
     },
@@ -219,10 +222,17 @@ export function createStore(supabase: Client) {
 
     // One open task per (client, key[, post]). Returns the task id.
     async openTask(t: { client_id: string; key: string; title: string; notes: string; post_id?: string }): Promise<string> {
-      let q = supabase.from("tasks").select("id").eq("client_id", t.client_id).eq("key", t.key).neq("status", "done");
+      let q = supabase.from("tasks").select("id,title,notes").eq("client_id", t.client_id).eq("key", t.key).neq("status", "done");
       if (t.post_id) q = q.ilike("notes", `%post_id=${t.post_id}%`);
-      const existing = await one<{ id: string }[]>(q.limit(1));
-      if (existing?.length) return existing[0].id;
+      const existing = await one<{ id: string; title: string; notes: string }[]>(q.limit(1));
+      if (existing?.length) {
+        const current = existing[0];
+        if (t.post_id && t.key === "publisher_check_post" && t.notes !== current.notes) {
+          await one(supabase.from("tasks").update({notes:t.notes,title:t.title.slice(0,120)})
+            .eq("id",current.id).neq("status","done").eq("notes",current.notes));
+        }
+        return current.id;
+      }
       const created = await one<{ id: string }>(
         supabase.from("tasks").insert({
           client_id: t.client_id, key: t.key, owner: "TOM", status: "open",
@@ -268,12 +278,15 @@ export function createStore(supabase: Client) {
       )) ?? [];
     },
 
-    async dueFacebookPosts(nowIso: string, limit: number): Promise<PostRow[]> {
-      return (await one<PostRow[]>(
-        supabase.from("social_posts").select(POST_COLS)
+    async dueFacebookPosts(nowIso: string, limit: number, after?: PostRow): Promise<PostRow[]> {
+      let query = supabase.from("authority_publisher_due").select(POST_COLS)
           .eq("platform", "facebook").eq("publish_status", "scheduled").eq("review_status", "approved")
-          .lte("scheduled_at", nowIso).order("scheduled_at", { ascending: true }).limit(limit)
-      )) ?? [];
+          .lte("scheduled_at", nowIso).order("scheduled_at").order("id").limit(limit);
+      if (after) {
+        const time = after.scheduled_at!;
+        query = query.or(`scheduled_at.gt.${time},and(scheduled_at.eq.${time},id.gt.${after.id})`);
+      }
+      return (await one<PostRow[]>(query)) ?? [];
     },
 
     async publishingFacebookPosts(): Promise<PostRow[]> {
@@ -396,3 +409,22 @@ export function createStore(supabase: Client) {
 }
 
 export type Store = ReturnType<typeof createStore>;
+
+// Seek by the stable scheduling tuple. Offset pagination skips records as the
+// publisher claims rows. Keep the caller's send cap independent of reads.
+export async function* duePages(read: Store["dueGbpPosts"], at: string) {
+  let cursor: PostRow | undefined;
+  for (;;) {
+    const page = await read(at, 100, cursor);
+    if (!page.length || page.at(-1)?.id === cursor?.id) return;
+    yield* page;
+    if (page.length < 100) return;
+    cursor = page.at(-1);
+  }
+}
+
+export async function flagPost(store: Store, p: PostRow, reason: string) {
+  return store.openTask({client_id:p.client_id,key:"publisher_check_post",post_id:p.id,
+    title:"Review this post before another publishing attempt",
+    notes:reason.slice(0,500)+"\n/clients/"+p.client_id+"/social/"+p.id+"\npost_id="+p.id});
+}

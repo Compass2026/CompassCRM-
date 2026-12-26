@@ -3,6 +3,8 @@ import type { Binding } from "./facebook.ts";
 import type { ZernioPublisher } from "./zernio.ts";
 
 type Entry = {
+  platformPostUrl?: string;
+  publishedUrl?: string;
   accountId?: string | { _id?: string };
   platform?: string;
   status?: string;
@@ -10,7 +12,7 @@ type Entry = {
   publishedAt?: string;
   platformSpecificData?: { locationId?: string; pageId?: string };
 };
-type Row = { platforms?: Entry[]; scheduledFor?: string; publishedAt?: string; status?: string };
+type Row = { _id?: string; platformPostUrl?: string; publishedUrl?: string; platforms?: Entry[]; scheduledFor?: string; publishedAt?: string; status?: string };
 type Page = { posts?: Row[]; pagination?: { pages?: number; total?: number; page?: number } };
 const central = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" });
 const unreadable = "Cannot verify the existing Zernio calendar. Reconcile before sending.";
@@ -18,7 +20,7 @@ const unreadable = "Cannot verify the existing Zernio calendar. Reconcile before
 // Independent provider schedules have no Compass publish key. Check the bound
 // destination and Central date before any upload or claim. An ambiguous result
 // never becomes permission to publish. Keep uncertain retry handling separate.
-export async function providerConflict(z: ZernioPublisher, b: Binding, day: string): Promise<string | null> {
+export async function providerConflict(z: ZernioPublisher, b: Binding, day: string, ownId?: string | null): Promise<string | null> {
   const time = Date.parse(day + "T00:00:00Z");
   if (
     !Number.isFinite(time) ||
@@ -52,13 +54,18 @@ export async function providerConflict(z: ZernioPublisher, b: Binding, day: stri
     pages = info.pages;
     seen += data.posts.length;
     for (const row of data.posts) {
-      if (!row || !Array.isArray(row.platforms) || !row.platforms.length) return unreadable;
+      if (!row || !Array.isArray(row.platforms) || !row.platforms.length) continue;
+      if (ownId && row._id === ownId) continue;
       if (["draft", "cancelled", "canceled", "deleted"].includes(row.status ?? "")) continue;
       for (const entry of row.platforms) {
-        if (!entry?.platform) return unreadable;
-        if (entry.platform !== platform) continue;
+        if (!entry || (entry.platform && entry.platform !== platform)) continue;
         const id = typeof entry.accountId === "string" ? entry.accountId : entry.accountId?._id;
-        if (!id) return unreadable;
+        if (id !== b.publish_account_id) continue;
+        if (!entry.platform) return unreadable;
+        const state = entry.status ?? row.status;
+        if (["deleted","draft","cancelled","canceled"].includes(state ?? "")) continue;
+        if ((row.status === "failed" || state === "failed") && !entry.publishedAt &&
+            ![entry.platformPostUrl,entry.publishedUrl,row.platformPostUrl,row.publishedUrl].some(url => url && /^https?:\/\//i.test(url))) continue;
         const raw =
           platform === "facebook"
             ? entry.platformSpecificData?.pageId
@@ -66,7 +73,6 @@ export async function providerConflict(z: ZernioPublisher, b: Binding, day: stri
         if (raw != null && (typeof raw !== "string" || !raw.trim())) return unreadable;
         const target = platform === "googlebusiness" && raw ? locationResource(raw) : raw;
         if (raw && !target) return unreadable;
-        if (id !== b.publish_account_id && (!target || target !== b.publish_page_id)) continue;
         if (target && target !== b.publish_page_id) continue;
         // A cross-post can have a separate schedule on each platform.
         const dates = [entry.scheduledFor, entry.publishedAt, row.scheduledFor, row.publishedAt].filter(

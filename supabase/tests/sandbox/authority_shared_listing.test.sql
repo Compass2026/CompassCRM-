@@ -20,6 +20,8 @@ begin
       values(c,brand,'Training '||brand,'https://'||brand||'.example.test','5555555555',array[s],
              'approved',(select id from team_members limit 1),now());
   end loop;
+  insert into client_brand_workspaces(client_id,slug,name,website_url,phone,service_ids,status)
+    values(c,'unfinished','Draft site','https://unfinished.example.test','5555555555',array[s],'draft');
   insert into social_accounts(id,client_id,platform,display_name,external_account_id,publish_provider,publish_account_id,publish_page_id,publish_verified_at,publish_enabled)
     values(acc,c,'google_business','Shared listing','locations/9393','zernio',repeat('c',24),'locations/9393',now(),false);
   insert into publisher_client_transports(client_id,gbp_transport,changed_by_kind) values(c,'zernio','publisher');
@@ -28,7 +30,7 @@ begin
     select c,id,w-3,'Test' from delivery_standards where version=1;
   insert into client_weekly_delivery_standards(client_id,standard_id,start_date,source_ref)
     select c,id,w,'Test' from delivery_standards where version=3;
-  assert (select count(*)=3 and bool_and(gbp_overflow=10)
+  assert (select count(*)=3 and sum(gbp_overflow)=10 and count(gbp_overflow)=1
     from delivery_week_report(c,w,w+6) where deliverable='gbp_posts' and unit_kind='brand');
   assert plan_delivery_week(c,w)=39;
   assert plan_delivery_week(c,w)=0;
@@ -42,6 +44,7 @@ begin
       and gbp_slot_capacity_problem(id,acc) is not null)=10;
   assert (select sum(over_capacity)=10 from delivery_week_report(c,w,w+6) where deliverable='gbp_posts');
   assert not exists(select from social_posts where client_id=c);
+  assert not exists(select from content_plan_items i join client_brand_workspaces b on b.id=i.brand_workspace_id where i.client_id=c and b.status='draft');
 end $$;
 rollback;
 \echo Independent three-brand weekly targets and shared destination limits passed

@@ -1,3 +1,4 @@
+import {duePages, flagPost} from "./store.ts";
 // post-publisher — publishes approved, scheduled Business Profile posts
 // (0045 / 0046). One governed path for the 5-minute tick and for a person's
 // "Publish now": preflight → claim (0045 re-checks the approval fingerprint
@@ -294,38 +295,48 @@ export function createPostPublisher(deps: Deps) {
     if (opts.mode === "tick") {
       const before = new Date(at.getTime() - STUCK_AFTER_MINUTES * 60_000).toISOString();
       for (const p of await store.stuckGbpPosts(before)) {
-        // A post whose approval names a Zernio location is read back by
-        // gbp.sweep. One the direct path claimed is still reconciled here
-        // (reading Google, never sending), even if its client has since
-        // switched to Zernio: an earlier attempt is settled before the route
-        // changes.
-        if (!piloted(p.client_id) || (await gbp.namesLocation(p))) continue;
-        await ensureGoogle();
-        if (googleBlock) continue;
-        const l = await locationFor(p.client_id);
-        if ("blocked" in l) continue;
-        const listed = await google!.listPosts(l.loc);
-        if (!listed.ok) continue; // try again next tick
-        const last = await store.latestRun(p.id);
-        const rec = reconcileAttempt(listed.posts, expectedLocalPost((p.approved_snapshot ?? {}) as Snapshot), (await checkSince(p))!, {
-          complete: listed.complete, acceptedByGoogle: last?.outcome === "uncertain",
-        });
-        if (rec.kind === "reconciled") await recordFound(p, "sweep", l.loc, rec.post, `Found on Google as ${rec.post.name}`);
-        else if (rec.kind === "absent") {
-          await finishFailure(p, "sweep", p.publish_attempts, null, "No confirmation from Google for the last attempt; nothing was found on the profile. Safe to retry.");
-        } else await needsPerson(p, "sweep", rec.detail);
+        try {
+          // A post whose approval names a Zernio location is read back by
+          // gbp.sweep. One the direct path claimed is still reconciled here
+          // (reading Google, never sending), even if its client has since
+          // switched to Zernio: an earlier attempt is settled before the route
+          // changes.
+          if (!piloted(p.client_id) || (await gbp.namesLocation(p))) continue;
+          await ensureGoogle();
+          if (googleBlock) continue;
+          const l = await locationFor(p.client_id);
+          if ("blocked" in l) continue;
+          const listed = await google!.listPosts(l.loc);
+          if (!listed.ok) continue; // try again next tick
+          const last = await store.latestRun(p.id);
+          const rec = reconcileAttempt(listed.posts, expectedLocalPost((p.approved_snapshot ?? {}) as Snapshot), (await checkSince(p))!, {
+            complete: listed.complete, acceptedByGoogle: last?.outcome === "uncertain",
+          });
+          if (rec.kind === "reconciled") await recordFound(p, "sweep", l.loc, rec.post, `Found on Google as ${rec.post.name}`);
+          else if (rec.kind === "absent") {
+            await finishFailure(p, "sweep", p.publish_attempts, null, "No confirmation from Google for the last attempt; nothing was found on the profile. Safe to retry.");
+          } else await needsPerson(p, "sweep", rec.detail);
+        } catch {
+          // Do not mask a retryable failure with a new terminal run.
+          await flagPost(store, p, "Publisher error on this item. Check the last attempt before retrying.").catch(() => null);
+        }
       }
 
       // ── Automatic retries: transient failures, under the cap, after backoff ──
       for (const p of await store.failedGbpPosts()) {
-        if (!piloted(p.client_id) || !p.last_attempt_at || !(await direct(p))) continue;
-        const last = await store.latestRun(p.id);
-        if (!last || last.outcome !== "failed" || !last.transient) continue;
-        const due = nextRetryAt(p.last_attempt_at, p.publish_attempts);
-        if (!due || due > at) continue;
-        if (await store.retry(p.id)) {
-          await run({ post_id: p.id, client_id: p.client_id, mode: "retry", outcome: "retry_scheduled",
-            detail: `Attempt ${p.publish_attempts + 1} of ${MAX_ATTEMPTS}` });
+        try {
+          if (!piloted(p.client_id) || !p.last_attempt_at || !(await direct(p))) continue;
+          const last = await store.latestRun(p.id);
+          if (!last || last.outcome !== "failed" || !last.transient) continue;
+          const due = nextRetryAt(p.last_attempt_at, p.publish_attempts);
+          if (!due || due > at) continue;
+          if (await store.retry(p.id)) {
+            await run({ post_id: p.id, client_id: p.client_id, mode: "retry", outcome: "retry_scheduled",
+              detail: `Attempt ${p.publish_attempts + 1} of ${MAX_ATTEMPTS}` });
+          }
+        } catch {
+          // Do not mask a retryable failure with a new terminal run.
+          await flagPost(store, p, "Publisher error on this item. Check the last attempt before retrying.").catch(() => null);
         }
       }
 
@@ -335,112 +346,122 @@ export function createPostPublisher(deps: Deps) {
     }
 
     // ── Due posts (or the one post a person asked to publish now) ──
-    let queue: PostRow[];
+    let queue: PostRow[] | AsyncIterable<PostRow>;
     if (opts.postId) {
       const p = await store.post(opts.postId);
       queue = p && p.publish_status === "scheduled" ? [p] : [];
       if (p && p.publish_status !== "scheduled") note(p.id, "skipped", `The post is ${p.publish_status}.`);
     } else {
-      queue = await store.dueGbpPosts(at.toISOString(), MAX_POSTS_PER_TICK * 4);
+      queue = duePages(store.dueGbpPosts,at.toISOString());
     }
     const usedLocations = new Set<string>();
     const usedZernioLocations = new Set<string>();
     let claimed = 0;
-    for (const p of queue) {
-      if (claimed >= MAX_POSTS_PER_TICK) break;
-      const mode: RunRow["mode"] = opts.mode === "now" ? "now" : "tick";
-      if (p.platform === "facebook") {
-        if (await fb.publish(p, mode)) claimed++;
-        continue;
-      }
-      if (!(await direct(p))) {
-        // Business Profile through Zernio: one post per location per run.
-        const where = ((p.approved_snapshot ?? {}) as { social_account_id?: string | null }).social_account_id ?? `client:${p.client_id}`;
-        if (usedZernioLocations.has(where)) continue;
-        if (await gbp.publish(p, mode)) { claimed++; usedZernioLocations.add(where); }
-        continue;
-      }
-      const loc = await preflight(p, mode);
-      if (!loc) continue;
-      const locKey = `${loc.account}/${loc.location}`;
-      if (usedLocations.has(locKey)) continue; // one post per location per run
-      const previousAttemptAt = p.last_attempt_at;
+    for await (const p of queue) {
+      try {
+        if (claimed >= MAX_POSTS_PER_TICK) break;
+        const mode: RunRow["mode"] = opts.mode === "now" ? "now" : "tick";
+        if (p.platform === "facebook") {
+          if (await fb.publish(p, mode)) claimed++;
+          continue;
+        }
+        if (!(await direct(p))) {
+          // Business Profile through Zernio: one post per location per run.
+          const where = ((p.approved_snapshot ?? {}) as { social_account_id?: string | null }).social_account_id ?? `client:${p.client_id}`;
+          if (usedZernioLocations.has(where)) continue;
+          if (await gbp.publish(p, mode)) { claimed++; usedZernioLocations.add(where); }
+          continue;
+        }
+        const loc = await preflight(p, mode);
+        if (!loc) continue;
+        const locKey = `${loc.account}/${loc.location}`;
+        if (usedLocations.has(locKey)) continue; // one post per location per run
+        const previousAttemptAt = p.last_attempt_at;
 
-      const c = await store.claim(p.id);
-      if (!c.ok) {
-        if (c.error) {
-          // 0045 refused the claim: what the approval stood on changed.
-          await store.recheck(p.id);
-          await run({ post_id: p.id, client_id: p.client_id, mode, outcome: "lapsed", detail: c.error });
+        const c = await store.claim(p.id);
+        if (!c.ok) {
+          if (c.error) {
+            // 0045 refused the claim: what the approval stood on changed.
+            await store.recheck(p.id);
+            await run({post_id:p.id,client_id:p.client_id,mode,outcome:"lapsed",detail:c.error,task_id:await flagPost(store,p,c.error)});
+          }
+          continue;
         }
-        continue;
-      }
-      claimed++;
-      usedLocations.add(locKey);
-      const row = c.row;
-      const snap = (row.approved_snapshot ?? {}) as Snapshot;
+        claimed++;
+        usedLocations.add(locKey);
+        const row = c.row;
+        const snap = (row.approved_snapshot ?? {}) as Snapshot;
 
-      // An earlier attempt may have reached Google without an answer: look
-      // before sending again.
-      if (row.publish_attempts > 1 && previousAttemptAt) {
-        const listed = await google!.listPosts(loc);
-        if (!listed.ok) {
-          await finishFailure(row, mode, row.publish_attempts, listed.answer.status, `Could not check Google before re-sending: ${googleMessage(listed.answer)}`);
-          continue;
+        // An earlier attempt may have reached Google without an answer: look
+        // before sending again.
+        if (row.publish_attempts > 1 && previousAttemptAt) {
+          const listed = await google!.listPosts(loc);
+          if (!listed.ok) {
+            await finishFailure(row, mode, row.publish_attempts, listed.answer.status, `Could not check Google before re-sending: ${googleMessage(listed.answer)}`);
+            continue;
+          }
+          const rec = reconcileAttempt(listed.posts, expectedLocalPost(snap), (await checkSince(row)) ?? previousAttemptAt, { complete: listed.complete, acceptedByGoogle: false });
+          if (rec.kind === "reconciled") {
+            await recordFound(row, mode, loc, rec.post, `Already on Google as ${rec.post.name}; not sent again`);
+            continue;
+          }
+          if (rec.kind === "ambiguous") {
+            await needsPerson(row, mode, rec.detail);
+            continue;
+          }
         }
-        const rec = reconcileAttempt(listed.posts, expectedLocalPost(snap), (await checkSince(row)) ?? previousAttemptAt, { complete: listed.complete, acceptedByGoogle: false });
-        if (rec.kind === "reconciled") {
-          await recordFound(row, mode, loc, rec.post, `Already on Google as ${rec.post.name}; not sent again`);
-          continue;
-        }
-        if (rec.kind === "ambiguous") {
-          await needsPerson(row, mode, rec.detail);
-          continue;
-        }
-      }
 
-      let photoUrl: string | null = null;
-      const asset = (snap.assets ?? [])[0];
-      if (asset) {
-        photoUrl = asset.storage_path ? await store.signPhoto(asset.storage_path, SIGNED_URL_SECONDS) : asset.url;
-        if (!photoUrl) {
-          await finishFailure(row, mode, row.publish_attempts, null, "Could not create a link to the photo in storage.");
-          continue;
+        let photoUrl: string | null = null;
+        const asset = (snap.assets ?? [])[0];
+        if (asset) {
+          photoUrl = asset.storage_path ? await store.signPhoto(asset.storage_path, SIGNED_URL_SECONDS) : asset.url;
+          if (!photoUrl) {
+            await finishFailure(row, mode, row.publish_attempts, null, "Could not create a link to the photo in storage.");
+            continue;
+          }
         }
-      }
 
-      const answer = await google!.createPost(loc, buildLocalPost(snap, photoUrl));
-      if (answer.ok) {
-        const created = answer.json as { searchUrl?: string; createTime?: string } | null;
-        const name = createdPostName(answer.json);
-        if (!name) {
-          // Accepted, but not identified: nothing is recorded or re-sent. The
-          // post stays publishing and the stuck sweep checks the profile.
-          await run({ post_id: row.id, client_id: row.client_id, mode, outcome: "uncertain", http_status: answer.status,
-            detail: `Google answered ${answer.status} without naming the post; the profile is checked before anything else happens.` });
-          continue;
+        const answer = await google!.createPost(loc, buildLocalPost(snap, photoUrl));
+        if (answer.ok) {
+          const created = answer.json as { searchUrl?: string; createTime?: string } | null;
+          const name = createdPostName(answer.json);
+          if (!name) {
+            // Accepted, but not identified: nothing is recorded or re-sent. The
+            // post stays publishing and the stuck sweep checks the profile.
+            await run({ post_id: row.id, client_id: row.client_id, mode, outcome: "uncertain", http_status: answer.status,
+              detail: `Google answered ${answer.status} without naming the post; the profile is checked before anything else happens.` });
+            continue;
+          }
+          await store.markPublished(row.id, {
+            external_post_id: name,
+            published_url: created?.searchUrl ?? loc.mapsUri ?? `https://mybusiness.googleapis.com/v4/${name}`,
+            published_at: created?.createTime ?? at.toISOString(),
+          });
+          await run({ post_id: row.id, client_id: row.client_id, mode, outcome: "published", http_status: answer.status, detail: name });
+          await postResolved(row, `published as ${name}.`);
+        } else {
+          await finishFailure(row, mode, row.publish_attempts, answer.status, googleMessage(answer));
         }
-        await store.markPublished(row.id, {
-          external_post_id: name,
-          published_url: created?.searchUrl ?? loc.mapsUri ?? `https://mybusiness.googleapis.com/v4/${name}`,
-          published_at: created?.createTime ?? at.toISOString(),
-        });
-        await run({ post_id: row.id, client_id: row.client_id, mode, outcome: "published", http_status: answer.status, detail: name });
-        await postResolved(row, `published as ${name}.`);
-      } else {
-        await finishFailure(row, mode, row.publish_attempts, answer.status, googleMessage(answer));
+      } catch {
+        // Do not mask a retryable failure with a new terminal run.
+        await flagPost(store, p, "Publisher error on this item. Check the last attempt before retrying.").catch(() => null);
       }
     }
 
     // ── Due Facebook posts routed through Zernio (one per Page per run) ──
     if (opts.mode === "tick") {
       const usedPages = new Set<string>();
-      for (const p of await store.dueFacebookPosts(at.toISOString(), MAX_POSTS_PER_TICK * 4)) {
-        if (claimed >= MAX_POSTS_PER_TICK) break;
-        if (!(await fb.routable(p))) continue; // a hand-posting reminder covers it
-        const page = p.social_account_id ?? "";
-        if (usedPages.has(page)) continue;
-        if (await fb.publish(p, "tick")) { claimed++; usedPages.add(page); }
+      for await (const p of duePages(store.dueFacebookPosts,at.toISOString())) {
+        try {
+          if (claimed >= MAX_POSTS_PER_TICK) break;
+          if (!(await fb.routable(p))) continue; // a hand-posting reminder covers it
+          const page = p.social_account_id ?? "";
+          if (usedPages.has(page)) continue;
+          if (await fb.publish(p, "tick")) { claimed++; usedPages.add(page); }
+        } catch {
+          // Do not mask a retryable failure with a new terminal run.
+          await flagPost(store, p, "Publisher error on this item. Check the last attempt before retrying.").catch(() => null);
+        }
       }
     }
     return report;

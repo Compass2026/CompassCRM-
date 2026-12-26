@@ -9,7 +9,7 @@ declare
  cid uuid:='00000000-0000-4000-b000-00000000000a';
  uid uuid:='00000000-0000-4000-a000-000000000001';
  svc uuid:=gen_random_uuid(); acc uuid:=gen_random_uuid();
- pid uuid; result jsonb; item jsonb; k uuid; n int;
+ owner_id uuid; pid uuid; result jsonb; item jsonb; k uuid; n int;
 begin
  assert authority_run_daily()=0;
  assert not authority_eligible(cid);
@@ -24,10 +24,27 @@ begin
  assert not authority_eligible(cid);
  perform authority_run_daily();
  assert not exists(select from client_weekly_delivery_standards where client_id=cid);
- -- Isolate the scheduler from onboarding and the place-name seed, which have
- -- their own suites. Stub only these checks within this rolled-back fixture.
- execute 'create or replace function authority_eligible(cid uuid) returns boolean language sql as ''select true''';
- perform authority_run_daily();
+ -- Populate fictitious upstream prerequisites, then exercise real enrollment.
+ set local session_replication_role=replica;
+ select id into strict owner_id from team_members where auth_user_id='00000000-0000-4000-a000-000000000001';
+ update clients set status='active',service_scope='full' where id=cid;
+ insert into services(id,client_id,name,status,page_url)
+ values(svc,cid,'Fixture service','approved','https://a.example.test/drains');
+ insert into brand_boards (client_id,version,status,standing_cta,hard_rules) values (cid,101,'approved','Call today',array['test']);
+ insert into page_groups(client_id,name,page_type,target_url,status,supporting_keyword_ids) values(cid,'Fixture drains','service','https://a.example.test/drains','approved','{}');
+ insert into owner_page_checks(client_id,requested_url,url_norm,final_url,http_status,verdict,method,source_ref,checked_at) select cid,u,core_norm_url(u),u,200,'live','http','fixture',now()-interval '1 day' from (values('https://a.example.test/drains')) a(u);
+ insert into keywords (client_id,keyword,intent,is_active,service_id)
+ select cid,'test keyword '||i,'commercial',true,svc from generate_series(1,50) i;
+ insert into core_keyword_lists (client_id,version,status,keyword_ids,source_ref,approved_by,approved_at)
+ values (cid,1,'approved',array(select id from keywords where client_id=cid and keyword like 'test keyword %'),'Sandbox core list',owner_id,now());
+ insert into publisher_client_transports(client_id,gbp_transport,changed_by_kind) values(cid,'zernio','publisher');
+ insert into social_accounts(client_id,platform,display_name,external_account_id,publish_provider,publish_account_id,publish_enabled_by,publish_page_id,publish_account_name,publish_verified_at,publish_enabled,publish_health)
+ values(cid,'facebook','Facebook test','12345','zernio',repeat('b',24),owner_id,'12345','Facebook test',now(),true,'{"status":"healthy"}'),
+ (cid,'google_business','Google test','locations/12345','zernio',repeat('c',24),owner_id,'locations/12345','Google test',now(),true,'{"status":"healthy"}');
+ set local session_replication_role=origin;
+ update client_authority_packages set source='owner_directive',source_ref='Fixture confirmation' where client_id=cid;
+ assert authority_eligible(cid);
+  perform authority_run_daily();
  if exists(select from tasks where key='authority-v3:error') then raise exception 'Daily failed: %',(select notes from tasks where key='authority-v3:error' limit 1); end if;
  assert (select count(*) from content_plan_items where client_id=cid and standard_week='2027-03-01' and authority_format='reel')=2;
  assert (select count(*) from content_plan_items where client_id=cid and standard_week='2027-03-01' and authority_format='facebook_still')=3;
@@ -36,8 +53,7 @@ begin
  assert authority_run_daily()=0;
  assert (select count(*) from tasks where key='authority-v3:coverage' and client_id=cid)=1;
  assert not exists(select from tasks where key='authority-v3:error');
- insert into services(id,client_id,name,status) values(svc,cid,'Drain cleaning','approved');
- select id into k from keywords where client_id=cid limit 1;
+ select id into strict k from keywords where client_id=cid and keyword='test keyword 1';
  insert into social_accounts(id,client_id,platform,display_name,external_account_id) values(acc,cid,'facebook','Test page','100001');
  insert into app_settings(key,value) values('publisher',jsonb_build_object('enabled',true,'clients',jsonb_build_array(cid)))
  on conflict(key) do update set value=excluded.value;
@@ -58,9 +74,6 @@ update social_accounts set publish_provider='zernio',publish_account_id=repeat('
  publish_health='{"status":"healthy","tokenValid":true,"postingGranted":true}' where id=current_setting('v3test.account')::uuid;
 reset role;
 reset session authorization;
--- The readiness suite covers real core lists and market data.
-create or replace function core_keyword_eligibility(p_client_id uuid,p_brand_workspace_id uuid,p_keyword_id uuid,p_service_id uuid default null)
- returns text language sql as 'select null::text';
 set session authorization authenticator;
 set role authenticated;
 select set_config('request.jwt.claims','{"role":"authenticated","sub":"00000000-0000-4000-a000-000000000011"}',true);

@@ -23,6 +23,9 @@ declare
   predicate text := 'and not exists (select 1 from public.client_authority_packages ap where ap.client_id = cl.id and ap.paused_at is not null)' || chr(10) || '      ';
 begin
   if to_regclass('public.client_authority_packages') is null then return; end if;
+  if to_regprocedure('public.authority_new_work(uuid)') is not null then
+    predicate := 'and public.authority_new_work(cl.id)' || chr(10) || '      ';
+  end if;
   if cardinality(string_to_array(src, predicate)) <> 3 then
     raise exception 'Expected two package pause checks in weekly drafts';
   end if;
@@ -37,3 +40,14 @@ drop trigger zz_authority_slot on content_plan_items;
 alter table delivery_standards disable trigger delivery_standards_guard;
 delete from delivery_standards where version=3;
 alter table delivery_standards enable trigger delivery_standards_guard;
+
+-- Strip the two later package/approved-site predicates before the historical
+-- function hash check. Its transaction is always rolled back by the caller.
+do $undo$
+declare src text:=pg_get_functiondef('public.plan_delivery_month(uuid,date)'::regprocedure);
+begin
+ if to_regprocedure('public.authority_new_work(uuid)') is null then return; end if;
+ src:=replace(src,$m$  if p_client_id is not null and not public.authority_new_work(p_client_id) then raise notice 'New work blocked by package pause, exclusion or missing package'; return 0; end if;$m$||chr(10),'');
+ src:=replace(src,$m$ and (x.brand_workspace_id is null or exists(select 1 from client_brand_workspaces bw where bw.id=x.brand_workspace_id and bw.status='approved'))$m$,'');
+ execute src;
+end $undo$;
