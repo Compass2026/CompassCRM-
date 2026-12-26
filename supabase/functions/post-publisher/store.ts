@@ -290,6 +290,11 @@ export function createStore(supabase: Client) {
     },
 
     // This post's Zernio runs, oldest first.
+    async pilotReceipts(postId: string): Promise<import("./authority-queue.ts").PilotWindow | null> {
+      const { data, error } = await supabase.rpc("gbp_window_receipts", { pid: postId });
+      return error ? null : data ?? null;
+    },
+
     async zernioRuns(postId: string): Promise<ZernioRun[]> {
       return (await one<ZernioRun[]>(
         supabase.from("publisher_runs")
