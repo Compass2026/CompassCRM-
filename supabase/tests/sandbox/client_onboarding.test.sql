@@ -113,7 +113,7 @@ declare
   n_site int := (select count(*) from onboarding_items where is_active and scope = 'site');
   n_loc int := (select count(*) from onboarding_items where is_active and scope = 'location');
 begin
-  if (select count(*) from onboarding_items) <> 26 or n_client <> 6 or n_site <> 10 or n_loc <> 10 then
+  if (select count(*) from onboarding_items) <> 27 or n_client <> 7 or n_site <> 10 or n_loc <> 10 then
     raise exception 'E0 registry shape % / % / %', n_client, n_site, n_loc; end if;
   -- Sites and locations recorded after the client was created got their rows at once.
   if (select count(*) from client_onboarding_items where client_id = a) <> n_client + n_site + 2 * n_loc then raise exception 'E1 A coverage %', (select count(*) from client_onboarding_items where client_id = a); end if;
