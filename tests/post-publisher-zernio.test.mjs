@@ -723,3 +723,25 @@ test("V3 holds an occupied Central date and an incomplete provider response befo
     assert.equal(s.posts.get("p1").publish_status,"scheduled");
   }
 });
+
+test("V3 checks per-platform schedules, nested account IDs and exact GBP destinations", async () => {
+  const { providerConflict } = await import("../supabase/functions/post-publisher/authority-queue.ts");
+  const target = { platform: "google_business", publish_account_id: ZACC, publish_page_id: "locations/1234" };
+  const row = (locationId, scheduledFor = "2026-10-15T03:00:00Z") => ({
+    status: "scheduled", scheduledFor: "2026-10-15T16:00:00Z",
+    platforms: [{ platform: "googlebusiness", accountId: { _id: ZACC }, scheduledFor, platformSpecificData: { locationId } }],
+  });
+  const guard = (pages) => providerConflict({
+    calendar: async (start, end, page) => {
+      assert.deepEqual([start, end], ["2026-10-13", "2026-10-16"]);
+      return { ok: true, json: pages[page - 1] };
+    },
+  }, target, "2026-10-14");
+  const first = { posts: [row("4567")], pagination: { page: 1, total: 2, pages: 2 } };
+  const second = { posts: [row("1234")], pagination: { page: 2, total: 2, pages: 2 } };
+  assert.match(await guard([first, second]), /occupies/);
+  assert.match(await guard([first, { ...second, posts: [row("1234", "2026-10-14T16:00:00")] }]), /Cannot verify/);
+  assert.match(await guard([first, { ...second, pagination: { page: 2, total: 3, pages: 2 } }]), /Cannot verify/);
+  assert.match(await guard([{ posts: [], pagination: { pages: 0 } }]), /Cannot verify/);
+  assert.equal(await guard([first, { ...second, posts: [row("locations/1234", "2026-10-15T12:00:00Z")] }]), null);
+});
