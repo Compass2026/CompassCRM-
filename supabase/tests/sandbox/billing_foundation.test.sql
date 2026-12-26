@@ -674,17 +674,17 @@ begin
   -- 0062 adds the entitlement contract, the planning that follows it, the
   -- agreement history and the portal's row functions; that none of them reads
   -- a Stripe / billing table is billing_entitlements_portal.test.sql X1.
-  perform bl.ok('I1 only the billing functions (0058 – 0061) and 0062''s entitlement / portal functions mention billing, plans, invoices or Stripe',
+  perform bl.ok('I1 only the billing functions (0058 – 0061) and 0062''s entitlement / portal functions and V3 service eligibility mention billing, plans, invoices or Stripe',
     not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public' and p.proname not like 'billing\_%'
-       and p.proname not in ('client_entitlements_for', 'client_quota_usage', 'create_weekly_blog_tasks', 'fire_website_updates',
+       and p.proname not in ('authority_eligible', 'client_entitlements_for', 'client_quota_usage', 'create_weekly_blog_tasks', 'fire_website_updates',
                              'record_client_agreement_event', 'portal_billing_summary_row', 'portal_entitlement_rows',
                              'plans_agreement_price_guard')
        and (p.prosrc ilike '%stripe%' or p.prosrc ilike '%entitlement%' or p.prosrc ilike '%billing%'
             or p.prosrc ~* '\mplans\M' or p.prosrc ilike '%invoice%')),
     (select string_agg(proname, ', ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public' and p.proname not like 'billing\_%'
-       and p.proname not in ('client_entitlements_for', 'client_quota_usage', 'create_weekly_blog_tasks', 'fire_website_updates',
+       and p.proname not in ('authority_eligible', 'client_entitlements_for', 'client_quota_usage', 'create_weekly_blog_tasks', 'fire_website_updates',
                              'record_client_agreement_event', 'portal_billing_summary_row', 'portal_entitlement_rows',
                              'plans_agreement_price_guard')
        and (p.prosrc ilike '%stripe%' or p.prosrc ilike '%entitlement%'

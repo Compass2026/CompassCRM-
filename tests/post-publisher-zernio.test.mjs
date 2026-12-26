@@ -144,7 +144,7 @@ function fakeStore({ posts = [], accounts = [binding()], settings = { enabled: t
 // A fake Zernio. Posts it creates keep the body; the Idempotency-Key returns
 // the original post (as Zernio does inside 24 h). `script` answers the next
 // creates instead: { status, body } or { throw }.
-function fakeZernio({ script = [], accounts = [{ _id: ZACC, platform: "facebook", displayName: "LUCAS Construction", isActive: true }],
+function fakeZernio({ agenda = { posts: [], pagination: { pages: 0, total: 0 } }, script = [], accounts = [{ _id: ZACC, platform: "facebook", displayName: "LUCAS Construction", isActive: true }],
   selectedPageId = PAGE, health = { status: "healthy", tokenStatus: { valid: true }, permissions: { posting: [{ scope: "pages_manage_posts", granted: true, required: true }] } },
   platformResult = (n) => ({ status: "published", platformPostId: `${PAGE}_99${n}`, platformPostUrl: `https://www.facebook.com/${PAGE}/posts/99${n}`, publishedAt: NOW.toISOString() }) } = {}) {
   const z = { calls: [], creates: [], uploads: [], posts: new Map(), byKey: new Map(), script: [...script], getOverride: new Map() };
@@ -163,6 +163,7 @@ function fakeZernio({ script = [], accounts = [{ _id: ZACC, platform: "facebook"
     assert.equal(u.origin + "/api", "https://zernio.com/api".replace(/\/api$/, "") + "/api");
     assert.equal(headers.Authorization, `Bearer ${PUBLISH_KEY_VALUE}`, "only the publish key is ever sent");
     const path = u.pathname.replace(/^\/api/, "");
+    if (method === "GET" && path === "/v1/posts") return json(200, agenda);
     if (method === "GET" && path === "/v1/accounts") return json(200, { accounts, pagination: { pages: 1 } });
     if (method === "GET" && /\/facebook-page$/.test(path)) return json(200, { pages: [{ id: PAGE, name: "LUCAS Construction" }, { id: "999000111", name: "Other Page" }], selectedPageId });
     if (method === "GET" && /\/health$/.test(path)) return json(200, health);
@@ -660,4 +661,65 @@ test("REVIEW: a Page switched off after a timeout suppresses the same-key re-sen
   assert.equal(z.creates[1].key, z.creates[0].key);
   assert.equal(z.posts.size, 1);
   assert.equal(s.posts.get("p1").publish_status, "published");
+});
+
+// Small structurally valid test container, independent of ffmpeg in CI.
+function reelFixture() {
+  const box = (name, ...data) => {
+    const b = Buffer.concat([Buffer.alloc(8), ...data]);
+    b.writeUInt32BE(b.length); b.write(name, 4);
+    return b;
+  };
+  const duration = Buffer.alloc(20);
+  duration.writeUInt32BE(1000, 12); duration.writeUInt32BE(16000, 16);
+  const header = Buffer.alloc(84);
+  for (const offset of [40, 56]) header.writeUInt32BE(65536, offset);
+  header.writeUInt32BE(1080 * 65536, 76); header.writeUInt32BE(1920 * 65536, 80);
+  const video = Buffer.alloc(78);
+  video.writeUInt16BE(1080,24); video.writeUInt16BE(1920,26);
+  const entry = box("avc1", video, box("avcC", Buffer.alloc(7)));
+  const samples = box("stsd", Buffer.from([0,0,0,0,0,0,0,1]), entry);
+  const media = box("mdia", box("mdhd",duration),box("hdlr",Buffer.alloc(8),Buffer.from("vide")),box("minf",box("stbl",samples)));
+  return Buffer.concat([box("ftyp",Buffer.from("isom0000")),box("mdat",Buffer.alloc(1)),
+    box("moov",box("mvhd",duration),box("trak",box("tkhd",header),media))]);
+}
+function reelSetup(bytes, other = {}, client = LUCAS, approved = bytes) {
+  const hash = createHash("sha256").update(approved).digest("hex");
+  const path = `${client}/p1/${hash}.mp4`;
+  const reel = {id:"p1",storage_path:path,content_hash:hash};
+  const post = fbPost("p1",{snapshot:{reel,authority_day:"2026-10-14",...other}});
+  return setup({posts:[post],files:{[`authority-reels/${path}`]:bytes}});
+}
+test("V3 publishes a pinned Facebook Reel through the shared Zernio transport", async () => {
+  const {pub,z,s}=reelSetup(reelFixture());
+  const preview=await (await call(pub,{mode:"preflight",post_id:"p1"})).json();
+  assert.equal(preview.request.body.platforms[0].platformSpecificData.contentType,"reel");
+  assert.equal(zernioWrites(z).length,0);
+  await pub.tick({mode:"tick"});
+  await pub.tick({mode:"tick"});
+  assert.equal(s.posts.get("p1").publish_status,"published");
+  assert.equal(z.uploads.length,1);
+  assert.equal(z.uploads[0].type,"video/mp4");
+  assert.equal(z.creates.length,1);
+  assert.deepEqual(z.creates[0].body.platforms[0].platformSpecificData,{pageId:PAGE,contentType:"reel"});
+  assert.equal(z.creates[0].body.mediaItems[0].type,"video");
+  assert.match(z.creates[0].body.mediaItems[0].url,/\.mp4$/);
+});
+test("V3 stops malformed, cross-client, mixed-media and tampered Reels before upload",async()=>{
+  for(const {pub,z} of [reelSetup(JPEG),reelSetup(reelFixture().subarray(0,45)),reelSetup(reelFixture(),{},OTHER),
+    reelSetup(reelFixture(),{assets:[{id:"image",storage_path:IMG_PATH,content_hash:JPEG_HASH}]}),
+    reelSetup(JPEG,{},LUCAS,reelFixture())]){
+    await pub.tick({mode:"tick"});
+    assert.equal(z.uploads.length,0);assert.equal(z.creates.length,0);
+  }
+});
+test("V3 holds an occupied Central date and an incomplete provider response before claiming",async()=>{
+  const external = {status:"scheduled",scheduledFor:"2026-10-15T01:00:00Z",platforms:[{platform:"facebook",accountId:ZACC}]};
+  for (const agenda of [{posts:[external],pagination:{pages:1,total:1}},{posts:[]},{posts:[],pagination:{pages:1,total:3}}]){
+    const post=fbPost("p1",{snapshot:{authority_day:"2026-10-14"}});
+    const {pub,z,s}=setup({posts:[post]},{agenda});
+    await pub.tick({mode:"tick"});
+    assert.equal(zernioWrites(z).length,0);
+    assert.equal(s.posts.get("p1").publish_status,"scheduled");
+  }
 });

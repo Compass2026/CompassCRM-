@@ -14,3 +14,12 @@ begin
   execute src;
 end
 $undo$;
+
+-- V3 adds a per-day index and team report over retired_at. These are
+-- later dependencies of the weekly columns being rolled back in this test.
+drop view social_history_authority_performance;
+drop index authority_slot_day;
+drop trigger zz_authority_slot on content_plan_items;
+alter table delivery_standards disable trigger delivery_standards_guard;
+delete from delivery_standards where version=3;
+alter table delivery_standards enable trigger delivery_standards_guard;

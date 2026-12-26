@@ -313,7 +313,7 @@ export function createStore(supabase: Client) {
       return one(supabase.from("creative_assets").select("id, client_id, storage_path, content_hash, mime_type").eq("id", id).maybeSingle());
     },
 
-    async download(bucket: "brand-assets" | "creative-assets", path: string): Promise<{ bytes: Uint8Array; type: string } | null> {
+    async download(bucket: "brand-assets" | "creative-assets" | "authority-reels", path: string): Promise<{ bytes: Uint8Array; type: string } | null> {
       const { data, error } = await supabase.storage.from(bucket).download(path);
       if (error || !data) return null;
       return { bytes: new Uint8Array(await data.arrayBuffer()), type: data.type ?? "" };

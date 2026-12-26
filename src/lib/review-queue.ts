@@ -92,6 +92,7 @@ export type PendingChange = {
 };
 
 export type QueueItem = {
+  authority_format?: string | null;
   id: string;
   client_id: string;
   client_name: string;
