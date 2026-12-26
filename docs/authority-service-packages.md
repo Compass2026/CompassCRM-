@@ -16,6 +16,6 @@ Use a reviewed operational update to set paused_at when needed. This blocks the 
 
 ## Release
 
-Apply the matching database migration before the web change. The independent service check is consumed by the V3 integration after both prerequisites exist. Preserve explicit exclusions and all rollout gates. The package migration does not deploy V3, generate tasks or make provider calls.
+Apply the package and service contract migrations in timestamp order before the web change. The independent service check is consumed by the V3 integration after both prerequisites exist. Preserve explicit exclusions and all rollout gates. The package migration does not deploy V3, generate tasks or make provider calls.
 
 Run scripts/test-portal-sandbox.sh, npm run test:onboarding-ui and the client onboarding Node tests. Verify that initial assignments have no agreement events or planned posts. Test both full-service and map-tracking accounts. Keep customer data out of the repository.

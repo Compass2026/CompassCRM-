@@ -7,6 +7,9 @@ declare
   m uuid := gen_random_uuid();
   reviewer uuid := '00000000-0000-4000-a000-000000000001';
 begin
+  assert (select prosrc like '%public.client_entitlements_for(p_client)%'
+    and replace(prosrc, 'public.client_entitlements_for(p_client)', '') !~* '(entitlement|stripe|billing|invoice|plans|payment|subscription)'
+    from pg_proc where oid='public.authority_service_in_scope(uuid)'::regprocedure);
   insert into clients(id,name,service_scope,status) values
     (a,'Fictional weekly account','full','launching'),(m,'Fictional map account','map_tracking','paused');
   assert exists(select from client_authority_packages where client_id=a and source='onboarding'
