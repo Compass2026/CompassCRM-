@@ -1,3 +1,4 @@
+import { AuthorityServicePackage } from "@/components/authority-service-package";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { enrollPipelineAction, unenrollPipelineAction } from "@/app/actions";
@@ -135,6 +136,7 @@ export default async function PlanPage({
           {error}
         </div>
       )}
+      <AuthorityServicePackage clientId={clientId} onPlan />
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Agreement</CardTitle>
@@ -144,7 +146,7 @@ export default async function PlanPage({
             <div className="space-y-1 col-span-2">
               <Label htmlFor="package_id">Package</Label>
               <select id="package_id" name="package_id" defaultValue={plan?.package_id ?? ""} className={selectClass}>
-                <option value="">No package yet</option>
+                <option value="">No billing package yet</option>
                 {choosable.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
