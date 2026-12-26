@@ -1,49 +1,55 @@
-# Authority Engine review, December 26, 2026
+# Phase 2 review for Claude
 
-**Hold production.** This is a draft branch. The baseline is 5c78f3f. All changed rows below refer to [a707c2c](https://github.com/Compass2026/CompassCRM-/commit/a707c2c648992cecefca4f526e9f7d21c73603d0). An open row has no implementation commit or passing acceptance test. Partial rows still block their release stage. No live external write was used to test these changes.
+**Review only. Production remains on hold.** Compare [main to the candidate](https://github.com/Compass2026/CompassCRM-/compare/20708fdb3b37f4ce5602f7d4c69bb300319687d1...b6f7fd052d67c6b5b3fdaaea4428106202cb3b43). The stacked pull request still targets the integration branch pending Phase 3. The first parent is main after #255 and #257. The previous #258 tip is preserved as the other parent for auditability.
 
-## Test evidence
+Review the actual code and rerun the tests with fictional data. Report severity, a reproducible case, file and line, expected and actual behavior, and remaining release blockers. Verify failure isolation, duplicate protection, program isolation, access checks, per-channel quotas, existing content protection and migration reversibility. Do not merge, run against production, contact a provider, change billing or activate V3. Treat existing approved content and Tyson’s external calendar through February 25 as reserved. No backfill, reassignment, new provider booking or automatic cancellation is authorized.
 
-- Publisher and calendar tests ran with `node --experimental-strip-types --test tests/post-publisher-*.test.mjs tests/authority-calendar.test.mjs`. Output was 116 passed, 0 failed, 0 skipped. Strict TypeScript checking of the handler passed.
-- The PostgreSQL 17 sandbox ran `scripts/test-portal-sandbox.sh` with a loopback port substituted for the local socket. Exit status was 0. Negative tests deliberately reject unsafe operations. The V3 fixture now uses the real eligibility checks, 50 fictional keywords, verified accounts and service data. Legacy replica-mode fixtures explicitly supply the package normally created by onboarding.
-- Run `bash scripts/test-authority-retry.sh` with TEST_REEL pointing at a fictional vertical MP4 and FAKETIME_LIB pointing at libfaketime.so.1. This uses disposable PostgreSQL, PostgREST and the real handler and store. Google, Zernio, auth and storage are simulated. The database clock is set to the scheduled test date. Output included `failed|Zernio 503: temporary outage`, `retry_scheduled|Attempt 2 of 3`, and two published records. The repeated tick made no additional post.
-- Rehearsal restored public function definitions at all nine boundaries in an empty sandbox. Each corresponding file in `supabase/rollback` is for an unused release only. Apply individually in reverse installation order in an isolated database using a single transaction with ON_ERROR_STOP. Stop on mismatched definitions or operational data. Do not run these scripts to reverse active production work. The publisher requires the new due view, so resolve that dependency before any reversal. Function comparisons do not verify production parity, grants or data recovery.
+## Evidence
 
-## Findings
+Phase 2 changes are in [b6f7fd0](https://github.com/Compass2026/CompassCRM-/commit/b6f7fd052d67c6b5b3fdaaea4428106202cb3b43). The earlier queue work is in [a707c2c](https://github.com/Compass2026/CompassCRM-/commit/a707c2c648992cecefca4f526e9f7d21c73603d0). All paths below refer to the candidate. SQL numbers are timestamp suffixes under `supabase/migrations`. SQL tests live under `supabase/tests/sandbox`. JS tests live under `tests`. Publisher files live under `supabase/functions/post-publisher`.
 
-Publisher files are in `supabase/functions/post-publisher`. SQL identifiers below are suffixes of `supabase/migrations/20261226*.sql`. SQL tests are under `supabase/tests/sandbox`. JS tests are under `tests`.
-
-| Finding | Change and test | Result and remaining work |
+| Finding | Changed code and test | Observed result or gap |
 | --- | --- | --- |
-| F1 | 190000, handler.ts, store.ts, zernio-path.ts. authority-retry.mjs and post-publisher-zernio.test.mjs F1 | Passed 503 recovery, independent client delivery in the same tick and per-post exception isolation. Retry requires unchanged approval and schedule. Manual intervention still requires reopening and fresh approval. Verify the operator journey in staging. |
-| F2 | 213000 due view, store.ts, handler.ts, zernio-path.ts. post-publisher-zernio.test.mjs F2 and authority-retry.mjs | Passed 50 refused posts, 50 tasks and one healthy send with a simulated store. Passed 201 equal-time rows in a changing queue. Real PostgreSQL verified one refusal, suppression until task closure and a fresh block on premature closure. Repeat the 50-post case against staging. |
-| F3 | authority-queue.ts, zernio-path.ts. post-publisher-zernio.test.mjs F3 and authority-retry.mjs | Passed unrelated malformed row, failed row, own ID exclusion and live collision. A genuine booking prevented upload. Test live calendar pagination read-only before deployment. |
-| F4 | 213000. authority_package_eligibility.test.sql | Passed missing package and custom exclusion with no enrollment. Exact-name lookup seeds the e-commerce exclusion in the pending migration. Verify the intended client ID in staging. |
-| F5 | 213000. authority_package_holds.test.sql | Partial. Direct month, week, Foundation dispatch, draft and scheduled paths tested. Resume planned a future week. Still need full worker coverage and proof of no catch-up after a multiweek pause. |
-| F6 | Open | Confirm normal pause versus emergency stop before changing approved delivery. Provider bookings need explicit reconciliation. |
-| F7 | Nine matching down files, 190000 through 213500 | Partial. Nine rehearsal comparisons passed. Main versus production function parity awaits separately authorized merges. |
-| F8 | scripts/test-authority-retry.sh and authority-retry.mjs | Partial. MP4 bytes matched the fake upload. Failed upload, live storage, authorized test Page, playback, URL and duplicate check outstanding. |
-| F9 | Open | Per-criterion grading and hard checks across deliverables still needed. |
-| F10 | Open | Drive quotas from versioned package data. Test reduced and custom packages without changing billing. |
-| F11 | 213000. authority_alerts.test.sql | Partial. Map-to-full upgrade and checklist passed. Admin controls and auditable changes outstanding. |
-| F12 | Open | Verify each program and reopen checks only for the newly added program. |
-| F13 | Open | Prove two ready programs continue while a third lacks a Page. Keep one billing client. |
-| F14 | Open | Confirm backup identity and approval relay policy. Preserve worker and service-role refusal. |
-| F15 | Open | Measure and test 100 sends within 15 minutes under provider limits. |
-| F16 | Open | Test Monday and Wednesday 9 AM Central digests across daylight saving changes. |
-| F17 | 213000. authority_shared_listing.test.sql | Passed. The three-brand report totals 10 excess slots once. |
-| F18 | 213000. authority_shared_listing.test.sql | Partial. Fourth draft brand excluded. Still need approved reassignment of empty overflow when a second listing arrives. |
-| F19 | Open | Review #191 before adding revision handling, campaign records and performance feedback. |
-| F20 | 213000. authority_v3.test.sql and authority_package_eligibility.test.sql | Partial. Enrollment has a three-week Monday floor. Planner and idempotency tests passed. Still need explicit boundary, year-end and legacy held-slot cutover tests. |
-| F21 | Open | Calendar collision checks do not import and lock external bookings in Compass. |
-| F22 | Open | Verify current provider guidance and plan API migration separately from pilot work. |
-| F23 | 213500, store.ts. authority_alerts.test.sql | Partial. Rollout history and incident text refresh passed. Weekly account checks and per-client transaction isolation remain. |
-| Rank outage | 213500. authority_alerts.test.sql | Passed scheduled failure deduplication and refreshed error text. No backfill. Alert is pending deployment. Check DataForSEO payment status separately. |
+| F1 | 210000, 214100, handler.ts, zernio-path.ts, store.ts. authority-retry.mjs and post-publisher-zernio.test.mjs | Real PostgreSQL and PostgREST retried a mocked 503 and published another client in the same run. Repeat tick created no duplicate. Manual failed posts still require reopening and fresh approval. |
+| F2 | 213000, handler.ts, store.ts, zernio-path.ts. Same tests | 50 overdue claims, 50 tasks, another client published. Closing a task prematurely created a new block. Unit test traversed 201 equal-time rows. |
+| F3 | authority-queue.ts, zernio-path.ts. Same tests | Unrelated malformed rows, failed rows and own IDs did not consume the day. Live evidence blocked upload. Live provider pagination still needs staging. |
+| F4 | 213000 and 214000. authority_package_eligibility.test.sql | No package or a custom exclusion prevented enrollment. Check the e-commerce exclusion resolves to the intended account before release. |
+| F5 | 213000 through 214100 and Foundation worker instructions. authority_package_holds.test.sql and authority_package_eligibility.test.sql | Direct and automatic planning, Foundation dispatch, social and content claims, requests and writers respected the package hold. Missed weeks stayed empty on resume. The hosted Foundation routine was not run. |
+| F6 | 214000 and 214100, store.ts, zernio-path.ts. authority-retry.mjs and post-publisher-zernio.test.mjs | Emergency stop blocked the claim. Clearing only the stop allowed the approved delivery with new work paused. A simulated stop after upload blocked creation. External schedules are separate and require reconciliation. |
+| F7 | #255 and #257 on main, matching down files under supabase/rollback | Prior comparison found 525 identical function hashes and seven differences limited to comments or spacing. All 12 unused-installation rollback boundaries restored prior public function definitions in PostgreSQL 17. No recovery of live records attempted. |
+| F8 | scripts/test-authority-retry.sh, authority-retry.mjs, post-publisher-zernio.test.mjs | Synthetic MP4 and mock upload byte match passed. Failed upload produced zero creates. **Open** until authorized live storage, exact Compass test Page, playback, URL and no duplicate are verified. |
+| F9 | 214200, authority-criteria.tsx, authority-extra-grade.tsx, authority-extra-review.tsx and review pages. authority_v3.test.sql and authority_package_eligibility.test.sql | Raw score, self-approval, duplicate hash, typo and wrong market failed. Grade is 60 after hard checks plus 8 per criterion, with accuracy and rights mandatory. Typo rules are limited. Reel dimensions are checked in the browser and publisher. Full document and unslotted approval paths still need independent end-to-end testing. |
+| F10 | 214000 and 214100. authority_package_eligibility.test.sql | A reduced future week produced 5 items and a report target of 5. An existing 13-item week stayed intact. No plan or override was created. Check mixed contract periods and already-planned weeks in staging. |
+| F11 | 213000, 214000, authority-service-package.tsx and authority-controls.tsx. onboarding-ui.mjs and authority_alerts.test.sql | Browser passed assignment, exception, pause, resume, stop, release and attributed history. Map upgrade created package and checklist. |
+| F12 | 214000 and 214100. authority_shared_listing.test.sql and authority_package_eligibility.test.sql | Owner directive alone failed. A fourth brand had no ready channel until verified. Verify location and site changes with real staging bindings. |
+| F13 | 214000 and 214100. authority_shared_listing.test.sql | Two healthy Pages planned ten combined Facebook items. Missing Page generated a named task. Google rotated 2/2/1, five per site over three weeks across New Year. Multi-brand live sends remain untested. |
+| F14 | 214200. authority_v3.test.sql | Separate human grader enforced. Backup field remains unassigned. Confirm Jennifer’s identity before configuration. No AI or service-role approval authority. An authenticated relay for an exact prior Tom decision is future work. |
+| F15 | Open | Test 100 sends in 15 minutes within provider limits. |
+| F16 | Open | Add Monday and Wednesday 9 AM Central digests and transition tests. |
+| F17 | 213000 and 214100. authority_shared_listing.test.sql | Shared weekly target sums to five and overflow appears once. Agreed rotation eliminates excess planned slots. |
+| F18 | 213000 and 214100. Same test | Draft brand excluded. No automatic reassignment. Second-listing reallocation still needs a separate reviewed workflow. |
+| F19 | Open | Reuse #191 revision handling after independent review. No new duplicate correction mechanism. Campaign and performance feedback remain pending. |
+| F20 | 213000 and 214100. authority_package_eligibility.test.sql | Three-Monday floor and preservation of a held V2 item. Further staging needed for V2 provider bookings. |
+| F21 | Open | Provider collision checks do not import locked bookings. Reconcile external schedules before a pilot. |
+| F22 | Open | Verify API transition guidance and plan migration separately. |
+| F23 | 213500 and store.ts. authority_alerts.test.sql | History and refreshed incident details passed. Weekly account checks and separate client transactions remain pending. |
+| Rank outage | 213500. authority_alerts.test.sql | Deduplication and new failure text passed. No production alert deployed or payment action taken. |
 
-## Release gates
+## Reproduction
 
-1. With explicit approval, merge #255 into main. Check #257's base, diff and checks against updated main before merging it. Compare fresh main function definitions to production. Do not rerun installed 191527, 192214 or 194435.
-2. Reconcile #170 destination checks, #191 revisions and #217 shared-listing cadence before rebasing #258. Resolve P0 and P1 acceptance gaps, including policy choices. Renumber pending migrations if needed to avoid applying 190000 out of order. Preserve their dependency order of 190000, 200000, 201000, 202000, 213000 and 213500 and retest rollback. Do not renumber installed migrations.
-3. Only after review and approval, close superseded #254 and #256 and point #258 at main. Run a 48-hour staging rehearsal with a provider outage, malformed calendar row and paused client.
-4. Obtain separate approvals for merge, pending migrations, publisher deployment from main and activation. Verify V3 remains off, compare schedules, hashes and Zernio IDs and observe two days of normal delivery before requesting a pilot.
-5. Consider Lucas on a clear Monday after February 26, then Ginger. Keep broad enrollment off. Preserve Logic, custom service and deferred-client exclusions. No BHG restart until verification and a newly approved calendar.
+- Run `scripts/test-portal-sandbox.sh` against disposable PostgreSQL 17. Full replay and access suite exited 0. Local harness used a loopback port instead of a Unix socket. Expected rejection tests intentionally print errors.
+- Run `node --experimental-strip-types --test tests/post-publisher-*.test.mjs tests/authority-calendar.test.mjs`. 118 passed, 0 failed.
+- Run `bash scripts/test-authority-retry.sh` with TEST_REEL set to a fictional 1080 × 1920 MP4 and FAKETIME_LIB pointing to libfaketime.so.1. The handler, store and database are real. Auth, storage and provider endpoints are simulated. The run recorded a 503, retry attempt 2, and two successful provider responses.
+- Run `npm run test:onboarding-ui` with local PostgREST, PostgreSQL and Chromium. Nine browser checks passed, including mobile layout. TypeScript and scoped ESLint passed.
+- On an empty clone, compare public function definitions before and after each matching down migration, newest first, one transaction each with ON_ERROR_STOP. Stop on drift or in-use data. This rehearsal does not establish production grant or data parity. Never reverse active work using these scripts.
+
+## Decisions and release boundaries
+
+- Keep BHG on hold pending verification and a separately approved calendar. Use five Google posts per week total on the shared listing. Keep independent site work and the single client relationship.
+- Ordinary pauses protect approved deliveries. An emergency stops new V3 sends. Reconcile outstanding external jobs separately. Keep the global rollout disabled.
+- Tom is primary and Jennifer is the designated backup. Assistants may relay only an exact recorded approval. No automatic or inferred approvals.
+- Use edited client footage. Obtain authorization for an exact test Page and final MP4 before any live test.
+- Keep current prices for a 30-day measurement period. Do not change billing. Hold Mad Hair website work pending Tyson’s confirmation of blog support. Triage the reported backlog into current, obsolete and duplicate items. No bulk archival before sign-off.
+- Preserve explicit destinations from the #170 design. Review #191 separately. The seven-post proposal in #217 conflicts with the approved five-post cadence. All three PRs remain untouched.
+- Keep installed 191527, 192214 and 194435 immutable. The independent native receipt migration 205210 is outside this branch. Pending 190000, 200000, 201000 and 202000 were renumbered to 210000, 210100, 210200 and 210300. Then come 213000, 213500, 214000, 214100 and 214200. Check actual migration history before staging.
+- Phase 3 retargeting and any PR closures require separate approval. Verify the 48-hour staging run and compare approvals, IDs, holds and external bookings before considering a release. Keep #258 in draft. No pilot until separate authorization.
