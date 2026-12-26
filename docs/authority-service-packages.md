@@ -12,10 +12,14 @@ The team can see the assignment on Plan and Onboarding. The financial package fi
 
 Only a separately authorized transaction can assign a legacy account using owner_directive. Record the decision in source_ref and verify the client's full service scope, existing delivery standard, any exceptions and the entire current calendar first. Never record a fabricated sign-off on the client's onboarding checklist. Direct client and service API writes to the assignment table are disabled.
 
-Use a reviewed operational update to set paused_at when needed. This blocks the package check without deleting the assignment. Always reconcile existing jobs and external bookings separately. A package change cannot cancel a scheduled post.
+Use a reviewed operational update to set paused_at when needed. This blocks the package check without deleting the assignment. The scheduled monthly and weekly planners, the Wednesday drafting job, the weekly draft queue and the page refresh queue skip paused assignments. The pause does not change account status, edit existing work or revoke prior approval. Do not run manual planning for a paused client. Always reconcile existing jobs and external bookings separately. A package change cannot cancel a scheduled post.
+
+## Multiple brands
+
+Keep one client record and map each site to its approved brand workspace. Check the weekly report by brand, plus the monthly page refresh target by brand. Each workspace has its own complete target. Check verified destinations separately. Shared GBP overflow is the same account-wide number on each brand row. Never add those repeated numbers together. Keep unverified Facebook pages and over-capacity slots out of publishing.
 
 ## Release
 
-Apply the package and service contract migrations in timestamp order before the web change. The independent service check is consumed by the V3 integration after both prerequisites exist. Preserve explicit exclusions and all rollout gates. The package migration does not deploy V3, generate tasks or make provider calls.
+Apply the package, service contract and package pause migrations in timestamp order before the web change. The independent service check is consumed by the V3 integration after both prerequisites exist. Preserve explicit exclusions and all rollout gates. The package migration does not deploy V3, generate tasks or make provider calls.
 
 Run scripts/test-portal-sandbox.sh, npm run test:onboarding-ui and the client onboarding Node tests. Verify that initial assignments have no agreement events or planned posts. Test both full-service and map-tracking accounts. Keep customer data out of the repository.
