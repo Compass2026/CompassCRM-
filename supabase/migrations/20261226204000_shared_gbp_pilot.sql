@@ -40,6 +40,7 @@ create function public.reserve_gbp_windows(cid uuid,account uuid,first_day date,
 returns int language plpgsql security invoker set search_path=public,pg_temp as $$
 declare a social_accounts; x record; b client_brand_workspaces; k keywords;
   svc services; slot uuid; hr int; expected text; n int:=0; m date;
+  bridge boolean:=false; prior content_plan_items; adopted int:=0;
 begin
   perform pg_advisory_xact_lock(hashtextextended('shared-gbp:'||account::text,0));
   if not authority_service_in_scope(cid) or first_day<=delivery_today() or extract(isodow from first_day)<>1
@@ -53,18 +54,39 @@ begin
     and delivery_gbp_locations(cid)=array[account] for share;
   for m in select first_day+j from generate_series(0,28,7) j loop
     perform pg_advisory_xact_lock(hashtextextended('delivery-plan:'||cid::text||':'||m::text,0));
-    if (client_weekly_delivery_standard(cid,m)).version is distinct from 2 then
+    -- Only the transition Monday may precede weekly adoption. Do not change
+    -- either assignment or create weekly quota for the preceding week.
+    if m=first_day and m=date '2026-12-28' and client_weekly_first_week(cid)=m+7
+       and (client_delivery_standard(cid,m)).version=1
+       and (client_delivery_standard(cid,m+4)).version=1 then
+      bridge:=true;
+    elsif (client_weekly_delivery_standard(cid,m)).version is distinct from 2 then
       raise exception 'This pilot requires an existing weekly v2 assignment'; end if;
   end loop;
-  if exists(select from content_plan_items where client_id=cid and channel='google_business'
-            and planned_date between first_day and first_day+29 and retired_at is null)
-    or exists(select from social_posts where client_id=cid and platform='google_business'
+  -- The owner-reviewed packet must name every pristine monthly placeholder
+  -- to be used, on its original site and date. All other overlaps abort.
+  for prior in select * from content_plan_items where client_id=cid and channel='google_business'
+      and planned_date between first_day and first_day+29 and retired_at is null order by id for update loop
+    if not bridge or prior.planned_date<>first_day+2 or prior.week_start<>first_day
+       or prior.standard_key is distinct from 'gbp_posts' or prior.standard_seq is distinct from 8
+       or prior.updated_at is distinct from prior.created_at or prior.updated_by is not null
+       or prior.created_by is not null or prior.hold is not null or prior.not_delivered_at is not null
+       or prior.gbp_location_id is not null or prior.output_url is not null or prior.target_url is not null
+       or prior.service_id is not null or prior.keyword_id is not null or prior.authority_opportunity_id is not null
+       or prior.authority_format is not null or not delivery_v1_slot_retirable(prior.id,first_day)
+       or exists(select from tasks t where t.client_id=cid and t.status<>'done'
+          and (t.notes like '%'||prior.id::text||'%' or t.key like '%'||prior.id::text||'%'))
+       or not exists(select from jsonb_array_elements(packet) j where j->>'reuse_item'=prior.id::text) then
+      raise exception 'Reconcile existing bookings first';
+    end if;
+  end loop;
+  if exists(select from social_posts where client_id=cid and platform='google_business'
        and ((scheduled_at at time zone 'America/Chicago')::date between first_day and first_day+29
          or (approved_publish_at at time zone 'America/Chicago')::date between first_day and first_day+29
          or publish_status='publishing')) then raise exception 'Reconcile existing bookings first'; end if;
   insert into gbp_window_pilots(client_id,account_id,location,provider_account,starts,approver,approval_ref)
     values(cid,account,a.publish_page_id,a.publish_account_id,first_day,owner_id,decision);
-  for x in select * from jsonb_to_recordset(packet) r(day date,slug text,hour int,term text,topic text,caption text,url text)
+  for x in select * from jsonb_to_recordset(packet) r(day date,slug text,hour int,term text,topic text,caption text,url text,reuse_item uuid)
     order by day,hour loop
     hr:=case x.slug when 'safety' then 8 when 'forklift-training' then 12 when 'heavy-equipment-training' then 16 end;
     if hr is null or x.hour is distinct from hr or x.day not between first_day and first_day+29 or extract(isodow from x.day)>5 then
@@ -80,16 +102,27 @@ begin
     if x.url is distinct from expected or exists(select from social_posts p where p.client_id=cid and
        lower(regexp_replace(p.copy,'[^[:alnum:]]','','g'))=lower(regexp_replace(x.caption,'[^[:alnum:]]','','g'))) then
        raise exception 'Duplicate caption or unverified service link'; end if;
+    if x.reuse_item is not null then
+      if not bridge or x.day<>first_day+2 then raise exception 'Unexpected placeholder'; end if;
+      update content_plan_items set topic=x.topic,gbp_location_id=account,service_id=k.service_id,
+        keyword_id=k.id,target_url=x.url
+        where id=x.reuse_item and client_id=cid and channel='google_business' and planned_date=x.day
+          and brand_workspace_id=b.id and retired_at is null and delivery_v1_slot_retirable(id,first_day)
+        returning id into strict slot;
+      adopted:=adopted+1;
+    else
     insert into content_plan_items(client_id,brand_workspace_id,week_start,planned_date,standard_key,standard_week,
       standard_month,standard_week_seq,deliverable,channel,purpose,topic,gbp_location_id,service_id,keyword_id,target_url,notes)
-    values(cid,b.id,delivery_week_start(x.day),x.day,'gbp_posts',delivery_week_start(x.day),date_trunc('month',x.day)::date,
-      extract(isodow from x.day)::int,'gbp','google_business','service',x.topic,account,svc.id,k.id,x.url,
+    values(cid,b.id,delivery_week_start(x.day),x.day,'gbp_posts',case when not bridge or x.day>=first_day+7 then delivery_week_start(x.day) end,date_trunc('month',x.day)::date,
+      case when not bridge or x.day>=first_day+7 then extract(isodow from x.day)::int end,'gbp','google_business','service',x.topic,account,svc.id,k.id,x.url,
       'Shared Google pilot. Use exact approved brief and unique reviewed image. No automatic publication.')
     returning id into slot;
+    end if;
     insert into gbp_window_slots values(slot,cid,b.id,x.day,hr,(x.day+make_time(hr,0,0)) at time zone 'America/Chicago',
       x.caption,x.topic,x.url,k.id,svc.id);
     n:=n+1;
   end loop;
+  if bridge and adopted<>3 then raise exception 'Incomplete monthly transition'; end if;
   if n<>66 then raise exception 'Incomplete calendar'; end if;
   return n;
 end $$;

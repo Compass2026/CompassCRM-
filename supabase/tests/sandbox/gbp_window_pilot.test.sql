@@ -8,7 +8,7 @@ declare
   acc uuid:=gen_random_uuid();
   s uuid;
   w date:='2027-01-04';
-  brand text; owner_id uuid; rows_in jsonb; keys uuid[]; bid uuid;
+  brand text; owner_id uuid; rows_in jsonb; shifted jsonb; keys uuid[]; bid uuid;
 begin
   insert into clients(id,name,status,service_scope) values(c,'Fictional training group','launching','full');
   select id into strict owner_id from team_members where auth_user_id='00000000-0000-4000-a000-000000000001';
@@ -53,6 +53,39 @@ begin
     raise exception 'Duplicate accepted';
   exception when unique_violation then null; end;
   assert not exists(select from gbp_window_pilots where client_id=c);
+  -- Exercise the one-week bridge in a subtransaction. The original calendar
+  -- still runs below, with no carryover from the shifted fixture.
+  begin
+    set local compass.delivery_today='2026-12-26';
+    insert into client_delivery_standards(client_id,standard_id,effective_month,source_ref)
+      select c,id,date '2026-12-01','Test' from delivery_standards where version=1;
+    insert into content_plan_items(client_id,brand_workspace_id,week_start,planned_date,standard_key,
+      standard_month,standard_seq,deliverable,channel,purpose,topic)
+      select c,id,w-7,w-5,'gbp_posts',date '2026-12-01',8,'gbp','google_business','service','Monthly placeholder'
+      from client_brand_workspaces where client_id=c;
+    select jsonb_agg(j||jsonb_build_object('day',(j->>'day')::date-7,'reuse_item',i.id,
+      'url',replace(replace(j->>'url','gbp30_20270104','gbp30_20261228'),'_'||to_char((j->>'day')::date,'YYYYMMDD')||'_',
+        '_'||to_char((j->>'day')::date-7,'YYYYMMDD')||'_')) order by j->>'day',(j->>'hour')::int)
+      into shifted from jsonb_array_elements(rows_in) j
+      join client_brand_workspaces b on b.slug=j->>'slug' and b.client_id=c
+      left join content_plan_items i on i.brand_workspace_id=b.id and i.planned_date=(j->>'day')::date-7;
+    begin
+      perform reserve_gbp_windows(c,acc,w-7,owner_id,'Local only',shifted #- '{6,reuse_item}');
+      raise exception 'Missing authorization accepted';
+    exception when others then if sqlerrm not like 'Reconcile existing%' then raise; end if; end;
+    begin
+      update content_plan_items set target_url='https://example.test/existing' where client_id=c;
+      perform reserve_gbp_windows(c,acc,w-7,owner_id,'Local only',shifted);
+      raise exception 'Claimed monthly slot accepted';
+    exception when others then if sqlerrm not like 'Reconcile existing%' then raise; end if; end;
+    assert reserve_gbp_windows(c,acc,w-7,owner_id,'Local only',shifted)=66;
+    assert (select count(*)=66 from content_plan_items where client_id=c and channel='google_business');
+    assert (select count(*)=3 from content_plan_items where client_id=c and standard_seq=8 and planned_date=w-5);
+    assert (select count(*)=15 from content_plan_items where client_id=c and standard_week is null);
+    assert client_weekly_first_week(c)=w;
+    assert not exists(select from social_posts where client_id=c);
+    raise exception 'Roll back successful bridge test' using errcode='Z1001';
+  exception when sqlstate 'Z1001' then null; end;
   assert reserve_gbp_windows(c,acc,w,owner_id,'Local only',rows_in)=66;
   assert (select count(*)=3 from (select z.brand from gbp_window_slots z where client_id=c group by z.brand having count(*)=22) b);
   assert (select count(*)=66 from gbp_window_slots where client_id=c and gbp_slot_capacity_problem(item,acc) is not null);
