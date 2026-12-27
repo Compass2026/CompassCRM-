@@ -214,7 +214,7 @@ begin
     and x.lease_expires_at < month::timestamp at time zone 'America/Chicago'
     and (not multi or exists(select from client_brand_workspaces w where w.id=bid and d.service_id=any(w.service_ids)));
   -- Only a specifically authorized, delivered extra in the first partial
-  -- weekly month is supplemental. Never change packages or financial data.
+  -- weekly month is supplemental. Keep the recurring standard intact.
   if multi and client_weekly_first_week(p_client_id)>month and client_weekly_first_week(p_client_id)<month+interval '1 month'
    and exists(select from blog_media.corrections r join blog_media.blog_sources a using(draft_id)
      join blog_publications p on p.draft_id=r.draft_id and p.scheduled_at=r.scheduled_at
