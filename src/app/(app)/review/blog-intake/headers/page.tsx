@@ -8,7 +8,7 @@ export default async function Headers(){
   if ((await getCurrentTeamRole(db))?.role!=="admin") notFound();
   return <main className="mx-auto max-w-3xl space-y-5">
     <h1 className="text-2xl font-semibold">Blog header intake</h1>
-    <p>Stage reviewed illustrative campaign graphics on single-site drafts. Existing headers and shared brand workspaces are excluded. This step does not approve or schedule posts.</p>
+    <p>Attach reviewed graphics to drafts without headers. Shared brands require an exact file and draft assignment for the approved site. Photos and video stills retain their original source and receive no general reuse permission. This step does not approve or schedule posts.</p>
     <HeaderBatch/>
   </main>;
 }

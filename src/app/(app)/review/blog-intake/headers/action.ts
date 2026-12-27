@@ -4,9 +4,11 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentTeamRole } from "@/lib/team";
 import { sourceAssetsCaller } from "@/lib/source-assets-call";
 import { isUuid } from "@/lib/tasks";
+import { registerAssetAction } from "@/app/brand-actions";
+import { recordAssetHashAction } from "@/app/creative-use-actions";
 import { setDraftHeroAction } from "@/app/draft-actions";
 
-export type Graphic = {ref:string; client:string; draft:string; version:number; title:string; alt:string; origin:string; sha:string; body:string; image:string};
+export type Graphic = {ref:string; client:string; draft:string; version:number; title:string; alt:string; origin:string; sha:string; body:string; image:string; workspace?:string; media?:"illustration"|"client_photo"|"client_video"};
 export async function addGraphic(g:Graphic):Promise<string>{
   const db=await createClient();
   if((await getCurrentTeamRole(db))?.role!=="admin")return "Admin required";
@@ -26,7 +28,19 @@ export async function addGraphic(g:Graphic):Promise<string>{
     createHash("sha256").update((d.body_markdown||"").replaceAll("\r","")).digest("hex")!==g.body)
     return "Draft changed or unavailable";
   const {data:workspaces}=await db.from("client_brand_workspaces").select("id").eq("client_id",g.client).limit(1);
-  if(!workspaces||workspaces.length) return "Shared workspace or access unavailable";
+  if(!workspaces) return "Workspace access unavailable";
+  if(workspaces.length){
+    if(!g.workspace||!isUuid(g.workspace)||!g.media||!["illustration","client_photo","client_video"].includes(g.media))
+      return "Shared workspace requires a prepared assignment";
+    const preflight=db as unknown as {
+      rpc(name:"blog_header_pending",args:Record<string,unknown>):Promise<{data:boolean|null;error:unknown}>;
+    };
+    const {data:pending,error}=await preflight.rpc("blog_header_pending",{
+      p_draft:d.id,p_client:g.client,p_version:d.version,p_workspace:g.workspace,
+      p_file:g.sha,p_original:g.origin,p_origin:g.media,p_alt:g.alt
+    });
+    if(error||pending!==true) return "No current blog image permission";
+  }else if(g.workspace||g.media) return "Workspace mismatch";
   const {data:pub}=await db.from("blog_publications").select("id").eq("draft_id",d.id).limit(1);
   if(!pub||pub.length) return "Publication history or access unavailable";
   const tasks=[d.source_task_id,d.request_task_id].filter((x):x is string=>!!x);
@@ -50,11 +64,37 @@ export async function addGraphic(g:Graphic):Promise<string>{
     const {error}=await db.storage.from("brand-assets").uploadToSignedUrl(slot.storage_path,slot.token,file,{contentType:spec.content_type,upsert:false});
     if(error)return "Upload refused";
   }else if(slot.status!=="exists")return "Unexpected slot";
-  const reg=await source({mode:"register",client_id:g.client,files:[{...spec,file_name:g.ref+".webp",label:(g.ref+" | "+d.title).slice(0,200),kind:"social_post",
-    provenance:{origin:"ai_generated",tool:"Compass AI campaign graphic",source_ref:key}}]});
-  const a=(reg.body?.results as {asset_id:string;sha256:string;status:string;code?:string}[]|undefined)?.[0];
-  if(!a||!["registered","unchanged","hashed"].includes(a.status)||a.sha256!==g.sha||!isUuid(a.asset_id))return "File check failed "+(a?.code??"");
-  const {data:asset}=await db.from("brand_assets").select("id,notes,creative_use").eq("id",a.asset_id).eq("client_id",g.client).eq("content_hash",g.sha).eq("kind","social_post").single();
+  const photo=g.media==="client_photo"||g.media==="client_video";
+  let id:string;
+  if(photo){
+    // Keep the blog-only permission separate from general creative reuse.
+    // Register the file through the ordinary uploader and verify its stored bytes.
+    const {data:prior,error}=await db.from("brand_assets").select("id,notes,kind,content_hash,creative_use")
+      .eq("client_id",g.client).eq("storage_path",slot.storage_path).maybeSingle();
+    if(error) return "Cannot check stored image";
+    if(prior){
+      if(prior.kind!=="photo"||!prior.notes?.includes(key)||prior.creative_use!=="unreviewed"||
+         (prior.content_hash&&prior.content_hash!==g.sha)) return "Photo requires review";
+      id=prior.id;
+      if(!prior.content_hash&&!(await recordAssetHashAction(g.client,id)).ok) return "Check stored photo";
+    }else{
+      const sourceName=g.media==="client_photo"?"Client photo":"Client video still";
+      const saved=await registerAssetAction(g.client,{
+        label:(g.ref+" | "+d.title).slice(0,200),kind:"photo",storage_path:slot.storage_path,
+        file_name:g.ref+".webp",mime_type:"image/webp",size_bytes:file.length,
+        notes:sourceName+" for one editorial header only. "+key
+      });
+      if(!saved.hash?.ok||saved.hash.content_hash!==g.sha) return "Stored photo mismatch";
+      id=saved.asset_id;
+    }
+  }else{
+    const reg=await source({mode:"register",client_id:g.client,files:[{...spec,file_name:g.ref+".webp",label:(g.ref+" | "+d.title).slice(0,200),kind:"social_post",
+      provenance:{origin:"ai_generated",tool:"Compass AI campaign graphic",source_ref:key}}]});
+    const a=(reg.body?.results as {asset_id:string;sha256:string;status:string;code?:string}[]|undefined)?.[0];
+    if(!a||!["registered","unchanged","hashed"].includes(a.status)||a.sha256!==g.sha||!isUuid(a.asset_id))return "File check failed "+(a?.code??"");
+    id=a.asset_id;
+  }
+  const {data:asset}=await db.from("brand_assets").select("id,notes,creative_use").eq("id",id).eq("client_id",g.client).eq("content_hash",g.sha).eq("kind",photo?"photo":"social_post").single();
   if(!asset?.notes?.includes(key)||asset.creative_use!=="unreviewed")return "Asset needs review";
   const {data:used}=await db.from("content_drafts").select("id").eq("hero_asset_id",asset.id).limit(1);
   if(!used||used.length)return "Already used or unavailable";

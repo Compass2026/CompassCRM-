@@ -28,7 +28,7 @@ export default function HeaderBatch(){
         }catch{if(e.target.value)setResult(["Check manifest format"]);}
       }}/>
     </label>
-    <ul>{rows.map((g,i)=><li key={i}>{g.ref} · {g.title} · v{g.version}</li>)}</ul>
+    <ul>{rows.map((g,i)=><li key={i}>{g.ref} · {g.title} · v{g.version} · {g.media==="client_photo"?"Client photo":g.media==="client_video"?"Video still":"Illustration"} · {g.alt}</li>)}</ul>
     <button className="rounded bg-primary p-3 text-primary-foreground disabled:opacity-50" type="button" disabled={busy||!rows.length} onClick={run}>{busy?"Checking files…":"Attach reviewed graphics"}</button>
     <ol aria-live="polite">{result.map((r,i)=><li key={i}>{r}</li>)}</ol>
   </section>;
