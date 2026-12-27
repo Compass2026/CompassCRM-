@@ -30,7 +30,7 @@ create view blog_media.blog_sources with (security_invoker=true) as
  join public.client_brand_workspaces w on w.id=r.workspace_id and w.version=r.workspace_version
   and w.client_id=r.client_id and w.blog_site_id=r.site_id and w.status='approved' and r.service_id=any(w.service_ids)
  where r.revoked_at is null and c.claim=r.claim_text and c.source=r.source_url and c.status='sourced'
-   and c.superseded_by is null;
+   and to_jsonb(c)->'superseded_by'='null'::jsonb;
 revoke all on blog_media.blog_sources from public,anon,authenticated,service_role;
 grant select on blog_media.blog_sources to authenticated,service_role;
 
