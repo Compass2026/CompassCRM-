@@ -132,6 +132,19 @@ export type BlogBriefResult = { ok: true; brief: BlogBrief } | { ok: false; refu
 const filled = (s: string | null | undefined) => (s ?? "").trim().length > 0;
 
 export function buildBlogBrief(input: DrafterInput, draft: DraftRow, sitePages: SitePage[] = []): BlogBriefResult {
+  // Only the exact approved workspace version and service of this blog can
+  // supply additional sources. Keep them out of the shared and social input.
+  const scoped=input as DrafterInput & {
+    workspace?: {id:string; version:number};
+    blog_sources?: (DrafterInput["claims"][number] & {
+      draft_id:string;client_id:string;service_id:string;workspace_id:string;workspace_version:number;
+    })[];
+  };
+  const refs=scoped.blog_sources?.filter(x=>x.draft_id===draft.id && x.client_id===draft.client_id
+    && x.service_id===draft.service_id && scoped.workspace && x.workspace_id===scoped.workspace.id
+    && x.workspace_version===scoped.workspace.version && x.status==="sourced" && x.source?.startsWith("https://")
+    && !input.claims.some(c=>c.id===x.id));
+  if(refs?.length) input={...input,claims:[...input.claims,...refs]};
   const refusals: Refusal[] = [];
   const refuse = (code: string, message: string) => refusals.push({ code, message });
 

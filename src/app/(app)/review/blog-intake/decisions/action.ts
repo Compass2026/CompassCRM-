@@ -11,12 +11,13 @@ import type { Database } from "@/lib/database.types";
 type Draft=Database["public"]["Tables"]["content_drafts"]["Row"];
 type Fields=Record<string, unknown>;
 type Checks={
+  rpc(name:"prepare_blog_correction",args:{p_draft:string;p_hash:string;p_time:string}):Promise<{data:string|null;error:{message:string}|null}>;
   rpc(name:"content_draft_review_hash",args:{d:Draft}):Promise<{data:string|null}>;
   rpc(name:"content_site_destination",args:{p_client:string;p_service:string}):Promise<{data:Fields|null}>;
 };
 export type Decision={
   ref:string; client:string; id:string; version:number; hash:string; title:string;
-  at:string|null; url:string; note:string; patch?:Fields; reviewed?:boolean;
+  at:string|null; url:string; note:string; patch?:Fields; reviewed?:boolean; prepare?:boolean; prior?:string; freshBrief?:string;
 };
 
 function stable(value:unknown):string{
@@ -33,30 +34,42 @@ function difference(old:Fields,live:Fields){
   return stable(omit(old.gate))===stable(omit(live.gate))?"claim count":"changed";
 }
 
-export async function decide(x:Decision,mode:"check"|"approve"|"schedule"|"stage"|"release"):Promise<string>{
+export async function decide(x:Decision,mode:"check"|"approve"|"schedule"|"stage"|"release"|"prepare"):Promise<string>{
   const db=await createClient();
   if((await getCurrentTeamRole(db))?.role!=="admin")return "Admin required";
   if(!x||!isUuid(x.id)||!isUuid(x.client)||!Number.isInteger(x.version)||x.version<1||
      !/^sha256:[0-9a-f]{64}$/.test(x.hash)||!/^B[0-9]{3,5}$/.test(x.ref)||
      typeof x.note!=="string"||!x.note.trim()||x.note.length>1400||
-     !["check","approve","schedule","stage","release"].includes(mode))return "Invalid decision";
+     !["check","approve","schedule","stage","release","prepare"].includes(mode))return "Invalid decision";
+  const preparing=mode==="prepare";
+  if(!!x.prepare!==preparing||x.prior&&!isUuid(x.prior))return "Unexpected repair mode";
   const staging=mode==="stage";
   const releasing=mode==="release";
   if((x.patch!==undefined)!==staging||!!x.reviewed!==releasing)return "Unexpected decision mode";
-  if((mode==="schedule"||staging||releasing)&&(!x.at||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:00Z$/.test(x.at)||
+  if((mode==="schedule"||preparing||staging||releasing)&&(!x.at||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:00Z$/.test(x.at)||
     !Number.isFinite(Date.parse(x.at))||Date.parse(x.at)<Date.now()+300000))return "Future time required";
   if(mode==="approve"&&x.at!==null)return "Approval only requires an empty time";
   const checks=db as unknown as Checks;
   const read=async()=> (await db.from("content_drafts").select("*").eq("client_id",x.client).eq("id",x.id).single()).data;
   const d=await read();
-  if(!d||d.deliverable!=="blog"||d.status!==(releasing?"in_review":"draft")||d.title!==x.title||d.version!==x.version||
-     d.approved_version||d.superseded_by||d.final_content_post_id||!d.hero_asset_id||!d.service_id||
+  if(!d||d.deliverable!=="blog"||d.status!==(preparing&&x.prior?"approved":releasing?"in_review":"draft")||d.title!==x.title||d.version!==x.version||
+     (d.approved_version&&!(preparing&&x.prior))||d.superseded_by||(d.final_content_post_id&&!x.prior)||!d.hero_asset_id||!d.service_id||
      !d.hero_alt||!d.slug)return "Draft changed";
   const matches=async(row:Draft)=> (await checks.rpc("content_draft_review_hash",{d:{...row,version:x.version}})).data===x.hash;
   if(!await matches(d))return "Review hash changed or unavailable";
   const clear=async()=>{
+    if(x.prior){
+      if(!d.final_content_post_id||!d.plan_item_id||!x.at)return false;
+      const {data:prior}=await db.from("blog_publications").select("id,status,scheduled_at,snapshot")
+        .eq("draft_id",d.id).eq("client_id",d.client_id);
+      if(!prior||prior.length!==1||prior[0].id!==x.prior||prior[0].status!==(preparing?"queued":"cancelled")||
+        Date.parse(prior[0].scheduled_at)!==Date.parse(x.at)||(prior[0].snapshot as Fields).slug!==d.slug)return false;
+      const {data:post}=await db.from("content_posts").select("status,published_at,url").eq("client_id",d.client_id).eq("id",d.final_content_post_id).single();
+      if(!post||post.published_at||post.url||post.status!==(preparing?"approved":"draft"))return false;
+    }else{
     const {data:p}=await db.from("blog_publications").select("id").eq("draft_id",d.id).limit(1);
     if(!p||p.length)return false;
+    }
     const ids=[...new Set([d.request_task_id,d.source_task_id].filter((s):s is string=>!!s))];
     if(ids.length){
       const {data:tasks}=await db.from("tasks").select("claimed_by,claimed_at").in("id",ids);
@@ -65,7 +78,7 @@ export async function decide(x:Decision,mode:"check"|"approve"|"schedule"|"stage
     }
     if(d.plan_item_id){
       const {data:plan}=await db.from("content_plan_items").select("hold,retired_at,not_delivered_at,content_post_id,output_url").eq("id",d.plan_item_id).single();
-      if(!plan||Object.values(plan).some(v=>v!=null))return false;
+      if(!plan||plan.content_post_id!==(x.prior?d.final_content_post_id:null)||plan.hold!=null||plan.output_url!=null||plan.retired_at!=null||plan.not_delivered_at!=null)return false;
     }
     return true;
   };
@@ -87,7 +100,7 @@ export async function decide(x:Decision,mode:"check"|"approve"|"schedule"|"stage
     if(dest.content_adapter==="foundation_brand_content"){
       try{foundationPostsFile(paths);}catch{return "Check website adapter or route";}
     }
-    if(!await slotFree())return "Check existing slot or slug";
+    if(!(preparing&&x.prior)&&!await slotFree())return "Check existing slot or slug";
   }else if(dest.url!==x.url)return "Manual site changed";
 
   const {data:asset}=await db.from("brand_assets").select("storage_path,content_hash,creative_use")
@@ -95,6 +108,10 @@ export async function decide(x:Decision,mode:"check"|"approve"|"schedule"|"stage
   if(!asset?.storage_path||asset.creative_use==="excluded")return "Image unavailable";
   const {data:file}=await db.storage.from("brand-assets").download(asset.storage_path);
   if(!file||createHash("sha256").update(Buffer.from(await file.arrayBuffer())).digest("hex")!==asset.content_hash)return "Image mismatch";
+  if(preparing&&x.at){
+    const {data:id,error}=await checks.rpc("prepare_blog_correction",{p_draft:x.id,p_hash:x.hash,p_time:x.at});
+    return id?"Prepared for editing":error?.message?.slice(0,200)||"Preparation refused";
+  }
   const {data:links}=await db.from("content_draft_claims").select("claim_id").eq("draft_id",d.id);
   if(!links||(!staging&&!links.length))return "Check evidence";
   let ready=d;
@@ -118,7 +135,7 @@ export async function decide(x:Decision,mode:"check"|"approve"|"schedule"|"stage
   const {data:brief}=await invoke("brief");
   if(!brief?.eligible||!brief.brief_hash||brief.brief_hash!==lint.brief_hash)return "Brief changed";
   const diff=difference(d.brief as Fields,brief.brief);
-  if(diff==="changed")return "Changed foundation";
+  if(diff==="changed"&&(!staging||x.freshBrief!==brief.brief_hash))return "Changed foundation "+brief.brief_hash;
   if(mode==="check")return "Passed: "+diff;
   const current=await read();
   if(!current||current.version!==d.version||current.status!=="draft"||!await matches(current)||!await clear())return "Reload changed draft";
