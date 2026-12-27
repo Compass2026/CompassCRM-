@@ -73,9 +73,18 @@ function fail(message: string): never { throw new Error(message); }
 const BRAND_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /** The recorded posts file, checked to sit directly in brands/<brand>/content/blog/. */
-export function foundationPostsFile(paths: { brand?: string | null; posts_file?: string | null }): string {
+export function foundationPostsFile(paths: {
+  brand?: string | null; posts_file?: string | null; blog_route?: string | null;
+  content_dir?: string; adapter?: string; blog_format?: string;
+}): string {
   const brand = paths.brand ?? "";
-  const file = paths.posts_file ?? "";
+  // Silverback's original, signed Foundation destination predates posts_file.
+  // Resolve only this exact layout. checkFoundationContract still requires the
+  // repository to declare this same file, brand, route and capabilities.
+  const legacy = brand === "silverback" && paths.content_dir === "brands/silverback/content"
+    && paths.blog_route === FOUNDATION_BLOG_ROUTE && paths.adapter === FOUNDATION_ADAPTER
+    && paths.blog_format === "typescript";
+  const file = paths.posts_file ?? (legacy ? "brands/silverback/content/blog/compass-posts.ts" : "");
   if (!BRAND_RE.test(brand)) fail("The Foundation site has no recorded client brand (content_paths.brand)");
   if (!new RegExp(`^brands/${brand}/content/blog/[a-z0-9]+(-[a-z0-9]+)*\\.ts$`).test(file) || /\/index\.ts$/.test(file)) {
     fail(`The Foundation posts file must be a generated .ts file in brands/${brand}/content/blog/ (content_paths.posts_file)`);

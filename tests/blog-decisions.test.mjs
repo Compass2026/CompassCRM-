@@ -46,3 +46,16 @@ test("editorial approval never queues, releases keep their exact future time",as
  assert.deepEqual((await run()).writes,["submit","approve","queue"]);
  assert.deepEqual((await run({d:{brief:{gate:{usable_claims:1}}}})).writes,["refresh","approve","queue"]);
 });
+
+test("corrections stage only and a separate reviewed manifest binds the new version",async()=>{
+ const patch={slug:"test",claim_ids:["test"],body_markdown:"new"};
+ const stage={mode:"stage",x:{patch}};
+ assert.deepEqual((await run(stage)).writes,["refresh"]);
+ for(const cfg of [{...stage,stale:true},{...stage,lint:true},{...stage,publications:[{}]},
+   {...stage,x:{patch:{...patch,hero_asset_id:"new"}}},{...stage,x:{patch:{...patch,slug:"new"}}},
+   {x:{patch}},{mode:"release",x:{reviewed:true}},{mode:"release",x:{reviewed:true},d:{status:"in_review"}}])
+   assert.deepEqual((await run(cfg)).writes,[]);
+ const ready={mode:"release",x:{reviewed:true},d:{status:"in_review",lint:{ok:true},brief_hash:"a"}};
+ assert.deepEqual((await run(ready)).writes,["approve","queue"]);
+ assert.deepEqual((await run({...ready,stale:true})).writes,[]);
+});
