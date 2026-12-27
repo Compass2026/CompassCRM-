@@ -90,7 +90,12 @@ const isBlogImage = (path: string, paths: ContentPaths) =>
  */
 export function foundationPostsFile(paths: ContentPaths): string | null {
   const brand = paths.brand ?? "";
-  const file = paths.posts_file ?? "";
+  // Match the publisher's exact legacy Silverback layout without rewriting
+  // approved destinations. No alternate path, registry or arbitrary TS file.
+  const legacy = brand === "silverback" && paths.content_dir === "brands/silverback/content"
+    && paths.blog_route === "/blog/{slug}" && paths.adapter === "foundation_brand_content"
+    && paths.blog_format === "typescript";
+  const file = paths.posts_file ?? (legacy ? "brands/silverback/content/blog/compass-posts.ts" : "");
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(brand)) return null;
   if (!new RegExp(`^brands/${escape(brand)}/content/blog/[a-z0-9]+(-[a-z0-9]+)*\\.ts$`).test(file) || file.endsWith("/index.ts")) return null;
   return file;

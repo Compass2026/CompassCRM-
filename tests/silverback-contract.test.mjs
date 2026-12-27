@@ -11,3 +11,14 @@ test("Silverback legacy layout still requires the matching repository contract",
  assert.equal(checkFoundationContract(c,paths),file);
  assert.throws(()=>checkFoundationContract({...c,posts_file:"other.ts"},paths));
 });
+
+import {validateContentEntry} from "../src/lib/content-adapters.ts";
+test("the signed legacy site permits a paired generated article and image only on the exact paths",()=>{
+ const adapter="foundation_brand_content";
+ const paths={brand:"silverback",blog_format:"typescript",content_dir:"brands/silverback/content",adapter,blog_route:"/blog/{slug}"};
+ const file=foundationPostsFile(paths), image="public/blog/images/water-heater-123456789abc.webp";
+ const accepts=(files,p=paths)=>validateContentEntry(adapter,p,files,[]).ok;
+ assert.ok(accepts([file,image]));
+ for(const k of Object.keys(paths))assert.equal(accepts([file,image],{...paths,[k]:"other"}),false);
+ for(const files of [[image],[file,"src/app/page.tsx"],[file.replace("compass-posts","index")]])assert.equal(accepts(files),false);
+});
