@@ -8,6 +8,7 @@
 // access is on (anyone else's inquiry looks missing). Every change is written
 // to the inquiry's history with who and when.
 
+import { cents, stages, type Stage } from "@/lib/connect-sales";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/tasks";
@@ -84,4 +85,34 @@ export async function saveConnectFollowup(
     : "Could not save. Check the due date and refresh the lead." };
   refresh("/portal/inquiries");
   return { ok: true, message: done ? "Follow-up completed." : "Follow-up saved." };
+}
+
+export async function saveConnectSale(
+  id:string,revision:number,status:string,changed:string|null,_prev:InquiryActionState,form:FormData,
+):Promise<InquiryActionState> {
+  const stage=String(form.get("stage")) as Stage;
+  const estimate=String(form.get("estimate")??"").trim();
+  const agreed=cents(String(form.get("agreed")??""));
+  const reason=String(form.get("reason")??"").trim();
+  const outcome=String(form.get("outcome")??"");
+  if(!isUuid(id)||!isInquiryStatus(status)||!Number.isSafeInteger(revision)||revision<0||!stages.includes(stage))
+    return {ok:false,message:"Refresh this lead before saving."};
+  if(((estimate||stage==="estimate")&&!cents(estimate))||(stage==="won"&&!agreed))
+    return {ok:false,message:"Enter a positive dollar amount with up to two decimal places."};
+  if(stage==="lost"&&(!reason||reason.length>200)) return {ok:false,message:"Enter a reason for the loss."};
+  const closed=stage==="won"||stage==="lost";
+  if(closed&&!/^\d{4}-\d{2}-\d{2}$/.test(outcome)) return {ok:false,message:"Choose the outcome date."};
+  const db=await signedIn();
+  if(!db) return {ok:false,message:SIGNED_OUT};
+  const {error}=await db.rpc("crm_connect_sale",{
+    p_inquiry:id,p_revision:revision,p_status:status,p_changed:changed,p_stage:stage,
+    p_estimate:cents(estimate),p_agreed:stage==="won"?agreed:null,p_reason:stage==="lost"?reason:null,
+    p_outcome:closed?outcome:null,p_distinct:form.get("distinct")==="yes",
+  });
+  if(error) return {ok:false,message:error.code==="40001"||error.code==="23505"
+    ?"Another update was saved. Refresh this lead before editing."
+    :error.message.includes("possible_duplicate")?"This contact already has a win. Refresh and confirm a separate job."
+    :"Unable to save. Check the amounts and date, then refresh the lead."};
+  refresh("/portal/inquiries");
+  return {ok:true,message:"Sale updated."};
 }
