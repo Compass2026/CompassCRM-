@@ -1,3 +1,49 @@
+-- Approved channel metadata only. Never grant access to this internal projection.
+create schema if not exists connect_private;
+revoke all on schema connect_private from public, anon, authenticated;
+create view connect_private.approved_channels with (security_barrier=true) as
+select s.client_id,
+    (
+      select jsonb_agg(jsonb_build_object('platform',c.platform,
+        'state',coalesce((
+          select case when bool_or(a.publish_enabled and a.publish_verified_at is not null
+            and a.publish_health->>'status'='healthy' and a.publish_page_id is not null) then 'enabled'
+            when bool_or(a.publish_enabled) then 'check' else 'off' end
+          from public.social_accounts a where a.client_id=s.client_id and a.platform::text=c.platform
+          having count(*)>0
+        ),'missing'),
+        'posts',coalesce((
+          select jsonb_agg(jsonb_build_object('state',p.state,'at',p.event_at,'url',p.url) order by p.event_at desc)
+          from (
+            select sp.publish_status::text as state,
+              case when sp.publish_status::text='published' then sp.published_at else sp.scheduled_at end event_at,
+              case when sp.publish_status::text='published' then sp.published_url end url
+            from public.social_posts sp join public.social_accounts a on a.id=sp.social_account_id
+              and a.client_id=sp.client_id and a.platform::text=sp.platform::text
+            where sp.client_id=s.client_id and sp.platform::text=c.platform
+              and sp.review_status::text='approved' and sp.approved_hash is not null
+              and sp.approved_destination=c.platform||':'||a.publish_page_id
+              and ((sp.publish_status::text='published' and sp.published_at<=now() and nullif(sp.external_post_id,'') is not null
+                and ((c.platform='facebook' and sp.published_url ~ '^https://(www[.])?facebook[.]com/[0-9]+_[0-9]+$')
+                  or (c.platform='google_business' and sp.published_url ~ '^https://local[.]google[.]com/place[?]id=[0-9]+&use=posts&lpsid=[a-zA-Z0-9_-]+$')))
+              or (sp.publish_status::text='scheduled' and sp.scheduled_at>now() and a.publish_enabled
+                and a.publish_verified_at is not null and a.publish_health->>'status'='healthy'))
+          ) p
+        ),'[]'::jsonb)
+      ) order by c.platform)
+      from (values ('facebook'),('google_business')) c(platform)
+    ) as channels
+from public.crm_lite_settings s
+where s.enabled and s.workspace_enabled and s.portal_enabled
+  and s.client_id=(select public.portal_client_id())
+  and exists (
+    select 1 from public.connect_pilot_access a
+    join public.portal_users u on u.id=a.portal_user_id and u.client_id=a.client_id
+    where a.client_id=s.client_id and u.auth_user_id=(select auth.uid())
+      and u.is_active and u.access_scope='leads_only'
+  );
+revoke all on connect_private.approved_channels from public,anon,authenticated;
+
 -- Narrow pilot projection. No notes, post copy, drafts, credentials or account identifiers.
 create or replace view public.portal_crm_lite with (security_invoker=false, security_barrier=true) as
 select s.client_id, s.portal_enabled, s.workspace_enabled,
@@ -60,36 +106,7 @@ select s.client_id, s.portal_enabled, s.workspace_enabled,
           and src.site_url ~ '^https://[a-zA-Z0-9.-]+(/|$)'
       ) h
     ),'[]'::jsonb),
-    'channels',(
-      select jsonb_agg(jsonb_build_object('platform',c.platform,
-        'state',coalesce((
-          select case when bool_or(a.publish_enabled and a.publish_verified_at is not null
-            and a.publish_health->>'status'='healthy' and a.publish_page_id is not null) then 'enabled'
-            when bool_or(a.publish_enabled) then 'check' else 'off' end
-          from public.social_accounts a where a.client_id=s.client_id and a.platform::text=c.platform
-          having count(*)>0
-        ),'missing'),
-        'posts',coalesce((
-          select jsonb_agg(jsonb_build_object('state',p.state,'at',p.event_at,'url',p.url) order by p.event_at desc)
-          from (
-            select sp.publish_status::text as state,
-              case when sp.publish_status::text='published' then sp.published_at else sp.scheduled_at end event_at,
-              case when sp.publish_status::text='published' then sp.published_url end url
-            from public.social_posts sp join public.social_accounts a on a.id=sp.social_account_id
-              and a.client_id=sp.client_id and a.platform::text=sp.platform::text
-            where sp.client_id=s.client_id and sp.platform::text=c.platform
-              and sp.review_status::text='approved' and sp.approved_hash is not null
-              and sp.approved_destination=c.platform||':'||a.publish_page_id
-              and ((sp.publish_status::text='published' and sp.published_at<=now() and nullif(sp.external_post_id,'') is not null
-                and ((c.platform='facebook' and sp.published_url ~ '^https://(www[.])?facebook[.]com/[0-9]+_[0-9]+$')
-                  or (c.platform='google_business' and sp.published_url ~ '^https://local[.]google[.]com/place[?]id=[0-9]+&use=posts&lpsid=[a-zA-Z0-9_-]+$')))
-              or (sp.publish_status::text='scheduled' and sp.scheduled_at>now() and a.publish_enabled
-                and a.publish_verified_at is not null and a.publish_health->>'status'='healthy'))
-          ) p
-        ),'[]'::jsonb)
-      ) order by c.platform)
-      from (values ('facebook'),('google_business')) c(platform)
-    )
+    'channels',(select x.channels from connect_private.approved_channels x where x.client_id=s.client_id)
   ) end as connect_marketing
 from public.crm_lite_settings s
 cross join lateral (select s.workspace_enabled and exists (

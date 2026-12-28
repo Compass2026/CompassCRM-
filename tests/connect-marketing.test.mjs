@@ -88,6 +88,7 @@ test("Pilot membership, website ownership, approved post evidence and revocation
     assert.equal(m.channels[0].posts[0].url,null);
     assert.equal(m.channels[1].state,"missing");
     assert.doesNotMatch(JSON.stringify(m),/private|credentials|_999|access_token/);
+    await assert.rejects(db.query("select * from connect_private.approved_channels"),/permission denied/);
     await assert.rejects(db.query("select * from social_accounts"),/permission denied/);
     await db.exec("reset role;update social_accounts set publish_enabled=false;update inquiry_sources set enabled=false;set role authenticated");
     assert.equal((await read()).channels[0].state,"off");
