@@ -1,5 +1,7 @@
 "use client";
 
+import { primaryLead } from "@/lib/connect-sources";
+import { SourceEditor } from "./sources";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
@@ -79,6 +81,7 @@ export function ClientWorkspace({
   preview = false,
 }: Props) {
   const connect = articles !== null && !preview;
+  const jobs = useMemo(()=>rows.filter(primaryLead),[rows]);
   const [period, setPeriod] = useState(() => monthKey(now));
   const [filterMonth, setFilterMonth] = useState("");
   const [pageNumber, setPageNumber] = useState(1);
@@ -109,13 +112,13 @@ export function ClientWorkspace({
   }
   const matches = useMemo(
     () =>
-      filterWorkspace(filterMonth ? monthRows(rows, filterMonth, now) : rows, query, connect ? "" : status, website).filter(row=>!connect||!status||salesStage(row)===status).filter(
+      filterWorkspace(filterMonth ? monthRows(jobs, filterMonth, now) : connect && status ? jobs : rows, query, connect ? "" : status, website).filter(row=>!connect||!status||salesStage(row)===status).filter(
         (row) =>
           !recentOnly ||
           (Date.parse(row.received_at) >= now - 7 * 86400000 &&
             Date.parse(row.received_at) <= now),
       ),
-    [rows, query, status, website, recentOnly, now, filterMonth, connect],
+    [rows, jobs, query, status, website, recentOnly, now, filterMonth, connect],
   );
   const visible = connect && repeatOnly ? matches.filter(row => repeats.has(row.id)) : matches;
   const {page,last,items} = pageOf(visible,pageNumber);
@@ -291,13 +294,13 @@ export function ClientWorkspace({
 
           {connect && view === "dashboard" && !error && (
             <>
-            <FollowupQueue rows={rows} now={now} leadLink={leadLink} onOpen={() => browse("")} />
+            <FollowupQueue rows={rows.filter(r=>r.connect_source?.kind!=="test")} now={now} leadLink={leadLink} onOpen={() => browse("")} />
             <ConnectDashboard rows={rows} now={now} total={total ?? rows.length} leadLink={leadLink}
               browse={browse} month={period} setMonth={setPeriod} onOpen={() => browse("")} />
             </>
           )}
           {connect && view === "marketing" && <ConnectMarketing articles={articles} marketing={marketing} />}
-          {connect && view === "pipeline" && !error && <SalesPipeline rows={rows} leadLink={leadLink} browse={browse}/>}
+          {connect && view === "pipeline" && !error && <SalesPipeline rows={jobs} leadLink={leadLink} browse={browse}/>}
           {!connect && (view === "dashboard" || view === "pipeline") && (
             <LeadPipeline
               rows={rows}
@@ -575,7 +578,7 @@ export function ClientWorkspace({
                           <span className="truncate text-sm font-semibold">
                             {row.name}
                           </span>
-                          {connect ? <SalesBadge row={row}/> : <StatusBadge status={row.status} />}
+                          {connect ? !primaryLead(row) ? <span className="text-xs">{row.connect_source?.kind==="test"?"Internal test":"Linked"}</span> : <SalesBadge row={row}/> : <StatusBadge status={row.status} />}
                         </div>
                         <p className="mt-1 truncate text-[11px] font-medium text-blue-700">
                           {inquiryWebsite(row.page_url)}
@@ -648,7 +651,8 @@ export function ClientWorkspace({
                   {connect && repeats.has(selected.id) && <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
                     Another inquiry shares this email or phone. Review the requests before treating them as duplicates.
                   </p>}
-                  {connect && <SalesEditor key={selected.id+":"+(selected.connect_sale?.revision??0)+":"+selected.status_changed_at} lead={selected} rows={rows} now={now}/>}
+                  {connect && <SourceEditor key={selected.id+":"+(selected.connect_source?.revision??0)} lead={selected} rows={rows} leadLink={leadLink}/>}
+                  {connect && primaryLead(selected) && <SalesEditor key={selected.id+":"+(selected.connect_sale?.revision??0)+":"+selected.status_changed_at} lead={selected} rows={rows} now={now}/>}
                   {connect && <FollowupEditor key={selected.id + ":" + (selected.connect_followup?.revision ?? 0)} lead={selected} now={now} />}
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <p className={smallLabel}>{connect ? "Original inquiry" : "Original website inquiry"}</p>
