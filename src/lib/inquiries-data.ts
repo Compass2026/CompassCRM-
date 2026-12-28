@@ -74,13 +74,17 @@ export async function loadInquiries(supabase: Supabase, scope: Scope, opts: { q?
 
 // Fetch the full pilot list in stable pages. Only the selected lead requests
 // activity. Stop at the initial count, and flag interrupted/inconsistent reads.
-export async function loadConnectInquiries(supabase: Supabase) {
+export async function loadConnectInquiries(supabase: Supabase, previewClientId?: string) {
   const rows = new Map<string, InquiryRow>();
   let total: number | null = null;
   let failed = false;
   for (let start = 0; total === null || start < total; start += 200) {
-    const result = await supabase.from("portal_inquiries")
-      .select(`${COLUMNS}, connect_source, connect_sale, connect_followup` as const, start === 0 ? { count:"exact" } : {})
+    const columns = `${COLUMNS}, connect_source, connect_sale, connect_followup` as const;
+    const options = start === 0 ? { count:"exact" as const } : {};
+    const query = previewClientId
+      ? supabase.from("team_connect_inquiries").select(columns, options).eq("client_id", previewClientId)
+      : supabase.from("portal_inquiries").select(columns, options);
+    const result = await query
       .order("received_at",{ascending:false}).order("id",{ascending:false}).range(start,start+199);
     if (result.error || !result.data || (start === 0 && result.count == null)) {
       failed = true;
@@ -98,7 +102,10 @@ export async function loadConnectInquiries(supabase: Supabase) {
 
 export async function loadInquiry(supabase: Supabase, scope: Scope, inquiryId: string, connect = false) {
   const one = scope.kind === "team"
-    ? supabase.from("inquiries").select(COLUMNS).eq("id", inquiryId).eq("client_id", scope.clientId).maybeSingle()
+    ? connect
+      ? supabase.from("team_connect_inquiries").select(`${COLUMNS}, connect_source, connect_sale, connect_followup, connect_activity` as const)
+          .eq("id", inquiryId).eq("client_id", scope.clientId).maybeSingle()
+      : supabase.from("inquiries").select(COLUMNS).eq("id", inquiryId).eq("client_id", scope.clientId).maybeSingle()
     : connect
       ? supabase.from("portal_inquiries").select(`${COLUMNS}, connect_source, connect_sale, connect_followup, connect_activity` as const).eq("id", inquiryId).maybeSingle()
       : supabase.from("portal_inquiries").select(COLUMNS).eq("id", inquiryId).maybeSingle();

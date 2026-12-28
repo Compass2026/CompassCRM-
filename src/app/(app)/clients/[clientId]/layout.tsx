@@ -15,23 +15,34 @@ export default async function ClientLayout({
 }) {
   const { clientId } = await params;
   const supabase = await createClient();
-  const { data: client } = await supabase
+  const [{ data: client }, { data: preview }] = await Promise.all([
+    supabase
     .from("clients")
     .select("id, name, dba, status, service_scope, website_url")
     .eq("id", clientId)
-    .single();
+    .single(),
+    supabase.from("team_connect_crm_lite").select("client_id").eq("client_id", clientId).maybeSingle(),
+  ]);
 
   if (!client) notFound();
 
   return (
     <div className="space-y-6">
       <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/clients"
           className="inline-flex text-xs font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
         >
           &larr; All clients
         </Link>
+        {preview && (
+          <Link href={`/workspace-preview/${client.id}`} prefetch={false}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-navy-800 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-royal-700">
+            View as client <span aria-hidden="true">→</span>
+          </Link>
+        )}
+        </div>
         <div className="flex items-center gap-4">
           <span
             className="grid size-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-royal-500 to-navy-800 text-lg font-bold text-white shadow-[0_6px_16px_-6px_rgba(11,22,42,0.55)]"

@@ -12385,6 +12385,40 @@ export type Database = {
         }
         Relationships: []
       }
+      team_connect_crm_lite: {
+        Row: {
+          workspace_enabled: boolean | null
+          connect_articles: Json | null
+          connect_marketing: Json | null
+          client_id: string | null
+          portal_enabled: boolean | null
+        }
+        Relationships: []
+      }
+      team_connect_inquiries: {
+        Row: {
+          connect_sale: Json | null
+          connect_source: Json | null
+          connect_followup: Json | null
+          connect_activity: Json | null
+          budget: string | null
+          client_id: string | null
+          email: string | null
+          id: string | null
+          location: string | null
+          message: string | null
+          name: string | null
+          page_url: string | null
+          phone: string | null
+          phone_e164: string | null
+          received_at: string | null
+          service_type: string | null
+          status: string | null
+          status_changed_at: string | null
+          submitted_at: string | null
+        }
+        Relationships: []
+      }
       portal_crm_lite: {
         Row: {
           workspace_enabled: boolean | null
