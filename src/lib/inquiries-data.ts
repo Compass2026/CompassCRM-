@@ -1,3 +1,4 @@
+import type { Sale } from "./connect-sales";
 import type { createClient } from "@/lib/supabase/server";
 import { isInquiryStatus, searchFilter, type InquiryStatus } from "@/lib/inquiries";
 
@@ -11,6 +12,7 @@ export type Scope = { kind: "team"; clientId: string } | { kind: "portal" };
 import type { Activity, Followup } from "./connect-followups";
 
 export type InquiryRow = {
+  connect_sale?: Sale | null;
   connect_followup?: Followup | null;
   connect_activity?: Activity[] | null;
   id: string;
@@ -76,7 +78,7 @@ export async function loadConnectInquiries(supabase: Supabase) {
   let failed = false;
   for (let start = 0; total === null || start < total; start += 200) {
     const result = await supabase.from("portal_inquiries")
-      .select(`${COLUMNS}, connect_followup` as const, start === 0 ? { count:"exact" } : {})
+      .select(`${COLUMNS}, connect_sale, connect_followup` as const, start === 0 ? { count:"exact" } : {})
       .order("received_at",{ascending:false}).order("id",{ascending:false}).range(start,start+199);
     if (result.error || !result.data || (start === 0 && result.count == null)) {
       failed = true;
@@ -96,7 +98,7 @@ export async function loadInquiry(supabase: Supabase, scope: Scope, inquiryId: s
   const one = scope.kind === "team"
     ? supabase.from("inquiries").select(COLUMNS).eq("id", inquiryId).eq("client_id", scope.clientId).maybeSingle()
     : connect
-      ? supabase.from("portal_inquiries").select(`${COLUMNS}, connect_followup, connect_activity` as const).eq("id", inquiryId).maybeSingle()
+      ? supabase.from("portal_inquiries").select(`${COLUMNS}, connect_sale, connect_followup, connect_activity` as const).eq("id", inquiryId).maybeSingle()
       : supabase.from("portal_inquiries").select(COLUMNS).eq("id", inquiryId).maybeSingle();
   const notes = scope.kind === "team"
     ? supabase.from("inquiry_notes").select("id, body, author_kind, author_name, created_at").eq("inquiry_id", inquiryId).order("created_at")

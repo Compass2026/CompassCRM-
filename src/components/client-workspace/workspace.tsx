@@ -36,6 +36,8 @@ import { ConnectDashboard, ConnectMarketing, ConnectNav, type ConnectTab } from 
 import { pageOf, repeatIds } from "@/lib/connect-followups";
 import { ChannelHistory } from "./channel-history";
 import { FollowupQueue, FollowupEditor, LeadHistory } from "./followups";
+import { SalesEditor, SalesPipeline, SalesBadge } from "./sales";
+import { salesStage, stages, stageNames } from "@/lib/connect-sales";
 import { LeadPipeline } from "./pipeline";
 
 type Props = {
@@ -104,13 +106,13 @@ export function ClientWorkspace({
   }
   const matches = useMemo(
     () =>
-      filterWorkspace(filterMonth ? monthRows(rows, filterMonth, now) : rows, query, status, website).filter(
+      filterWorkspace(filterMonth ? monthRows(rows, filterMonth, now) : rows, query, connect ? "" : status, website).filter(row=>!connect||!status||salesStage(row)===status).filter(
         (row) =>
           !recentOnly ||
           (Date.parse(row.received_at) >= now - 7 * 86400000 &&
             Date.parse(row.received_at) <= now),
       ),
-    [rows, query, status, website, recentOnly, now, filterMonth],
+    [rows, query, status, website, recentOnly, now, filterMonth, connect],
   );
   const visible = connect && repeatOnly ? matches.filter(row => repeats.has(row.id)) : matches;
   const {page,last,items} = pageOf(visible,pageNumber);
@@ -292,7 +294,8 @@ export function ClientWorkspace({
             </>
           )}
           {connect && view === "marketing" && <ConnectMarketing articles={articles} />}
-          {((!connect && view === "dashboard") || view === "pipeline") && (
+          {connect && view === "pipeline" && !error && <SalesPipeline rows={rows} leadLink={leadLink} browse={browse}/>}
+          {!connect && (view === "dashboard" || view === "pipeline") && (
             <LeadPipeline
               rows={rows}
               basePath={basePath}
@@ -527,9 +530,10 @@ export function ClientWorkspace({
                   onChange={(e) => { setPageNumber(1); setStatus(e.target.value); }}
                 >
                   <option value="">All statuses</option>
+                  {connect ? [...stages,"closed" as const].map(k=><option key={k} value={k}>{stageNames[k]}</option>) : <>
                   <option value="new">New</option>
                   <option value="contacted">Contacted</option>
-                  <option value="closed">Closed</option>
+                  <option value="closed">Closed</option></>}
                 </select>
               </label>
               <label>
@@ -568,7 +572,7 @@ export function ClientWorkspace({
                           <span className="truncate text-sm font-semibold">
                             {row.name}
                           </span>
-                          <StatusBadge status={row.status} />
+                          {connect ? <SalesBadge row={row}/> : <StatusBadge status={row.status} />}
                         </div>
                         <p className="mt-1 truncate text-[11px] font-medium text-blue-700">
                           {inquiryWebsite(row.page_url)}
@@ -617,7 +621,7 @@ export function ClientWorkspace({
 
                   </div>
                   <div className="my-4 flex flex-wrap gap-2">
-                    <StatusBadge status={selected.status} />
+                    {connect ? <SalesBadge row={selected}/> : <StatusBadge status={selected.status} />}
                     {phone && (
                       <a
                         href={phone}
@@ -641,6 +645,7 @@ export function ClientWorkspace({
                   {connect && repeats.has(selected.id) && <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
                     Another inquiry shares this email or phone. Review the requests before treating them as duplicates.
                   </p>}
+                  {connect && <SalesEditor key={selected.id+":"+(selected.connect_sale?.revision??0)+":"+selected.status_changed_at} lead={selected} rows={rows} now={now}/>}
                   {connect && <FollowupEditor key={selected.id + ":" + (selected.connect_followup?.revision ?? 0)} lead={selected} now={now} />}
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <p className={smallLabel}>{connect ? "Original inquiry" : "Original website inquiry"}</p>
@@ -708,15 +713,15 @@ export function ClientWorkspace({
                   />
                   <details className="mt-5 rounded-xl border border-slate-200 p-4">
                     <summary className="cursor-pointer text-sm font-semibold">
-                      {connect ? "Status and notes" : "Follow-up and internal notes"}
+                      {connect ? "Internal notes" : "Follow-up and internal notes"}
                     </summary>
                     <div className="mt-4 space-y-5">
-                      <StatusControls
+                      {!connect && <StatusControls
                         key={`status:${selected.id}`}
                         inquiryId={selected.id}
                         status={selected.status}
                         path={basePath}
-                      />
+                      />}
                       <p className="flex items-center gap-2 text-xs text-slate-500">
                         <StickyNote className="size-3.5" aria-hidden="true" />{" "}
                         Notes stay in the CRM and are not sent to the lead.

@@ -12453,6 +12453,7 @@ export type Database = {
       }
       portal_inquiries: {
         Row: {
+          connect_sale: Json | null
           connect_followup: Json | null
           connect_activity: Json | null
           budget: string | null
@@ -13737,6 +13738,10 @@ export type Database = {
       crm_in_write: { Args: never; Returns: boolean }
       crm_ingest_inquiry: { Args: { p: Json }; Returns: Json }
       crm_inquiry_actor: { Args: { p_inquiry: string }; Returns: Json }
+      crm_connect_sale: {
+        Args: { p_inquiry: string; p_revision: number; p_status: string; p_changed: string | null; p_stage: string; p_estimate: number | null; p_agreed: number | null; p_reason: string | null; p_outcome: string | null; p_distinct: boolean }
+        Returns: number
+      }
       crm_connect_followup: {
         Args: { p_inquiry: string; p_revision: number; p_action: string; p_due: string | null; p_task: string | null }
         Returns: number

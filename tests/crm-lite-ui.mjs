@@ -478,6 +478,44 @@ try {
   await queue.getByText("Follow-ups (0)",{exact:true}).waitFor();
   ok("Connect persists scheduling, rescheduling, completion, activity and dashboard state");
 
+  await portal.goto(`http://localhost:${port}/portal/inquiries?lead=${first.inquiry_id}`,{waitUntil:"networkidle"});
+  const sales=portal.getByRole("region",{name:"Lead sales"});
+  const stage=sales.getByLabel("Sales stage");
+  const saveSale=async(label)=>{
+    await sales.getByRole("button",{name:/Save sales|Reopen lead/}).click();
+    await activity.getByText("Sales · "+label,{exact:true}).first().waitFor({timeout:12000});
+  };
+  await follow.getByLabel("Next step").fill("Check agreement");
+  await follow.getByLabel("Due date (Central)").fill("2024-06-20");
+  await follow.getByRole("button",{name:"Schedule follow-up"}).click();
+  await follow.getByRole("button",{name:"Reschedule"}).waitFor();
+  await stage.selectOption("estimate");
+  await sales.getByLabel("Estimate ($)").fill("1,500.00");
+  await saveSale("Estimate sent");
+  await stage.selectOption("won");
+  await sales.getByLabel("Agreed amount ($)").fill("1250.50");
+  await saveSale("Won");
+  await portal.reload({waitUntil:"networkidle"});
+  assert.equal(await stage.inputValue(),"won");
+  assert.equal(await sales.getByLabel("Agreed amount ($)").inputValue(),"1250.50");
+  await pilotNav.getByText("Dashboard").click();
+  await queue.getByText("Follow-ups (0)",{exact:true}).waitFor();
+  const performance=portal.getByRole("region",{name:"Monthly performance"});
+  await performance.getByText("$1,250.50",{exact:true}).waitFor();
+  await pilotNav.getByText("Pipeline").click();
+  const salesBoard=portal.getByRole("region",{name:"Lead pipeline"});
+  assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await salesBoard.getByRole("link").filter({hasText:"$1,250.50"}).click();
+  await stage.selectOption("contacted");
+  await saveSale("Contacted");
+  await follow.getByRole("button",{name:"Reschedule"}).waitFor();
+  await stage.selectOption("lost");
+  await sales.getByLabel("Reason lost").fill("Rescheduled for next year");
+  await saveSale("Lost");
+  await pilotNav.getByText("Dashboard").click();
+  await performance.getByText("$0.00",{exact:true}).waitFor();
+  ok("Connect sales persists estimates and wins, reconciles bookings, restores reminders on reopening and records a loss");
+
   // Add old rows only inside the disposable database, with no intake calls.
   sql(`insert into inquiries(client_id,source_id,submission_id,name,message,submitted_at,received_at,payload_sha256)
     select client_id,id,'old-test-'||n,'Archive contact '||n,'Past request',

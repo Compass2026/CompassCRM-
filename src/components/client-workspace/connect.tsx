@@ -1,3 +1,5 @@
+import { salesSummary, stageNames, salesStage, stages } from "@/lib/connect-sales";
+import { usd } from "@/lib/connect-sales";
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, ArrowUpRight, Compass, Globe2 } from "lucide-react";
@@ -35,7 +37,9 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
 }) {
   const queue = reviewQueue(rows);
   const received = monthRows(rows, month, now);
-  const months = Array.from(new Set([monthKey(now), ...rows.map(r => Date.parse(r.received_at))
+  const stats=salesSummary(rows,received,month);
+  const outcomes=rows.flatMap(r=>r.connect_sale?.outcome?[r.connect_sale.outcome.slice(0,7)]:[]);
+  const months = Array.from(new Set([monthKey(now), ...outcomes, ...rows.map(r => Date.parse(r.received_at))
     .filter(t => t <= now).map(monthKey)])).sort().reverse();
   const pending = rows.filter(r => r.status === "new").length;
   return <div className="grid items-start gap-5 lg:grid-cols-[1.15fr_1fr]">
@@ -75,17 +79,25 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
         <span><span className="block text-sm text-slate-200">Leads received</span><strong className="mt-1 block text-4xl">{received.length}</strong></span>
         <ArrowRight className="size-5 text-orange-300" aria-hidden />
       </button>
-      {(["new","contacted","closed"] as const).map(status => {
-        const count = received.filter(row => row.status === status).length;
-        return <button key={status} type="button" onClick={() => browse(status, month)}
-          className="mt-4 block min-h-11 w-full text-sm hover:text-blue-800">
-          <span className="flex justify-between"><span className="capitalize">{status}</span><strong>{count}</strong></span>
-          <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-slate-100">
-            <span className={"block h-full rounded-full " + (status === "new" ? "bg-orange-500" : status === "contacted" ? "bg-blue-600" : "bg-slate-400")}
-              style={{width: count / Math.max(1, received.length) * 100 + "%"}} />
-          </span>
-        </button>;
-      })}
+      <button type="button" className="flex min-h-12 w-full items-center justify-between gap-2 text-sm hover:text-blue-800" onClick={()=>browse("won",month)}>
+        <span>Won from these leads</span><strong>{stats.converted} · {stats.conversion}</strong>
+      </button>
+      <details className="border-t border-slate-100 text-sm">
+        <summary className="cursor-pointer py-3 font-semibold text-blue-800">View stages for these leads</summary>
+        {[...stages,"closed" as const].map(stage=><button key={stage} type="button" onClick={()=>browse(stage,month)}
+          className="flex min-h-11 w-full items-center justify-between gap-2 hover:text-blue-800">
+          {stageNames[stage]}<strong>{received.filter(r=>salesStage(r)===stage).length}</strong>
+        </button>)}
+      </details>
+      <div className="mt-2 rounded-xl bg-emerald-50 p-4 text-emerald-950">
+        <h3 className="text-sm font-semibold">Booked in {monthLabel(month)}</h3>
+        <p className="mt-1 break-words text-2xl font-semibold">{usd(stats.revenue)}</p>
+        <p className="mt-1 text-xs">{stats.booked.length} won · Agreed value by win date, including earlier inquiries.</p>
+        {!!stats.booked.length&&<details className="mt-2 text-sm"><summary className="cursor-pointer py-2 font-semibold">View booked work</summary>
+          {stats.booked.map(r=><Link key={r.id} href={leadLink(r.id)} onClick={onOpen} className="flex flex-wrap justify-between gap-2 py-2">
+            <span className="truncate">{r.name}</span><strong>{usd(r.connect_sale?.agreed??0)}</strong></Link>)}
+        </details>}
+      </div>
     </section>
   </div>;
 }
