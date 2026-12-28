@@ -501,7 +501,10 @@ try {
   await pilotNav.getByText("Dashboard").click();
   await queue.getByText("Follow-ups (0)",{exact:true}).waitFor();
   const performance=portal.getByRole("region",{name:"Monthly performance"});
-  await performance.getByText("$1,250.50",{exact:true}).waitFor();
+  const totalBooked=performance.getByRole("paragraph").filter({hasText:/^\$/});
+  assert.equal(await totalBooked.innerText(),"$1,250.50");
+  await performance.getByText("View booked work",{exact:true}).click();
+  assert.equal(await performance.getByRole("link").locator("strong").innerText(),"$1,250.50");
   await pilotNav.getByText("Pipeline").click();
   const salesBoard=portal.getByRole("region",{name:"Lead pipeline"});
   assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -513,7 +516,7 @@ try {
   await sales.getByLabel("Reason lost").fill("Rescheduled for next year");
   await saveSale("Lost");
   await pilotNav.getByText("Dashboard").click();
-  await performance.getByText("$0.00",{exact:true}).waitFor();
+  assert.equal(await totalBooked.innerText(),"$0.00");
   ok("Connect sales persists estimates and wins, reconciles bookings, restores reminders on reopening and records a loss");
 
   // Add old rows only inside the disposable database, with no intake calls.
