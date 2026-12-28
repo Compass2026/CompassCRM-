@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
-import { marketingFeed } from "../src/lib/connect-marketing.ts";
+import { marketingFeed, estimatedReturn, priorEnd, trafficSeries } from "../src/lib/connect-marketing.ts";
 
 test("Marketing treats missing values separately from zero and validates public post URLs",()=>{
   const now=Date.parse("2026-11-30T12:00:00Z");
@@ -98,4 +98,23 @@ test("Pilot membership, website ownership, approved post evidence and revocation
     await db.exec(`set sandbox.actor='${ub}'`);assert.equal(await read(),null);
     await db.exec(`reset role;delete from connect_pilot_access;set sandbox.actor='${ua}';set role authenticated`);assert.equal(await read(),null);
   } finally { await db.close(); }
+});
+
+test("Marketing counts each site once per shared date and only renders safe headers", async()=>{
+  const {connectArticles}=await import("../src/lib/compass-connect.ts");
+  const point={start:"2026-11-01",end:"2026-11-02",sessions:4,views:8,secret:"private"};
+  const model=marketingFeed({sites:[
+    {host:"a.test",trafficHistory:[point,{...point,end:"2026-11-03"},point]},
+    {host:"b.test",trafficHistory:[point,{...point,end:"2026-11-03",sessions:-1}]}
+  ],channels:[]},Date.parse("2026-11-20"));
+  assert.deepEqual(trafficSeries(model.sites,"2026-11-10"),[{end:point.end,count:2,sessions:8,views:16}]);
+  assert.equal(priorEnd("2026-01-23"),"2025-12-23");
+  assert.equal(priorEnd("2024-03-31"),"2024-02-29");
+  assert.doesNotMatch(JSON.stringify(model),/private/);
+  const article={title:"Guide",url:"https://a.test/blog/guide",date:point.end,image:"/blog/images/guide.jpg"};
+  assert.equal(connectArticles([article])[0].image,"https://a.test/blog/images/guide.jpg");
+  assert.equal(connectArticles([{...article,image:"//outside.test/img.jpg"}])[0].image,undefined);
+  assert.equal(estimatedReturn(0,1200,50),null);
+  assert.equal(estimatedReturn(23000,0,50),null);
+  assert.deepEqual(estimatedReturn(24000,6000,50),{net:6000,percent:100});
 });

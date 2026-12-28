@@ -520,7 +520,13 @@ try {
     await portal.getByRole("region",{name:"Facebook",exact:true}).waitFor();
     assert.doesNotMatch(await portal.getByRole("region",{name:"Website performance"}).innerText(), /keyword|ranking|organic top|maps top/i);
     await portal.getByRole("region",{name:"Google Business Profile",exact:true}).waitFor();
-    await sitesReport.getByRole("link",{name:/Published articles/}).first().click();
+    await portal.getByRole("button",{name:"Sales & ROI",exact:true}).click();
+    await portal.getByText(/Waiting for booked revenue/).waitFor();
+    await portal.getByRole("button",{name:"Contact method",exact:true}).click();
+    await portal.getByRole("button",{name:"Overview",exact:true}).click();
+    await sitesReport.getByRole("button",{name:/Published articles/}).first().click();
+    await portal.getByRole("region",{name:"Published work"}).waitFor();
+    assert.equal(await portal.getByLabel("All publication dates").isChecked(),true);
     await shot(portal,"connect-marketing-"+width);
     await portal.getByRole("link",{name:/Published safety guide/}).waitFor();
     assert.equal(await portal.getByRole("link",{name:"Billing",exact:true}).count(),0);
