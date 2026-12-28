@@ -173,6 +173,7 @@ export function MailboxThread({
         ...(mode === "send" ? { revision: data?.draft?.revision } : {}),
       });
       setData(snapshot);
+      if (snapshot.send_status==="accepted" || mode==="sync") window.dispatchEvent(new Event("compass-contact-check"));
       if (mode !== "sync" || !dirty) setBody(snapshot.draft?.body || "");
       setNotice(
         mode === "save_draft"

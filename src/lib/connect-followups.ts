@@ -85,3 +85,10 @@ export function mailEvents(messages:EmailItem[]): Activity[] {
     detail:m.delivery_status ?? m.status,
   }));
 }
+
+export function matchingContacts(lead:InquiryRow, rows:InquiryRow[]) {
+  const email=lead.email?.trim().toLowerCase();
+  return rows.filter(r=>r.id!==lead.id && r.client_id===lead.client_id &&
+    ((!!email && email===r.email?.trim().toLowerCase()) ||
+      (!!lead.phone_e164 && lead.phone_e164===r.phone_e164)));
+}

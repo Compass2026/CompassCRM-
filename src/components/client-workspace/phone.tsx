@@ -152,7 +152,10 @@ export function LeadText({
     const d = reply as (PhoneSnapshot & { send?: unknown }) | null;
     if (status === 200 && d?.messages) setData(d);
     const next = afterSend({ ...latest.current, sentBody }, outcome, crypto.randomUUID());
-    if (outcome.kind === "accepted") saved.current = next.body;
+    if (outcome.kind === "accepted") {
+      saved.current = next.body;
+      window.dispatchEvent(new Event("compass-contact-check"));
+    }
     setComposer(next);
     if (outcome.kind !== "accepted" && status !== 200) void load();
     inFlight.current = false;
@@ -534,6 +537,7 @@ export function LeadCalls({
       setCalls(d.calls);
       setCallbackConfig(d);
       setError("");
+      window.dispatchEvent(new Event("compass-contact-check"));
       setRefreshNotice(d.call_sync?.unavailable
         ? "Saved history refreshed. Some live call statuses could not be checked. Try again shortly."
         : `Updated at ${new Date().toLocaleTimeString()}. ${d.call_sync?.checked ? "Phone provider checked." : "Call history is up to date."}`);
@@ -561,6 +565,7 @@ export function LeadCalls({
       if (scope !== historyScope.current) return;
       setCalls(d.calls);
       setCallbackConfig(d);
+      window.dispatchEvent(new Event("compass-contact-check"));
       if (d.callback.status === "callback-uncertain") {
         setCallbackNotice("The call request is not confirmed yet. Check your mobile and refresh calls. Retrying this request will not place a second call.");
       } else {
