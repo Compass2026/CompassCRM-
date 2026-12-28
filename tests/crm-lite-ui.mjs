@@ -436,6 +436,12 @@ try {
     await nav.getByText("Pipeline").click();
     await portal.getByRole("region",{name:"Lead pipeline"}).waitFor();
     await nav.getByText("Marketing").click();
+    const sitesReport=portal.getByRole("region",{name:"Website performance"});
+    await sitesReport.getByText("a.example.test",{exact:true}).waitFor();
+    await portal.getByRole("region",{name:"Facebook",exact:true}).waitFor();
+    await portal.getByRole("region",{name:"Google Business Profile",exact:true}).waitFor();
+    await sitesReport.getByRole("link",{name:/Published articles/}).first().click();
+    await shot(portal,"connect-marketing-"+width);
     await portal.getByRole("link",{name:/Published safety guide/}).waitFor();
     assert.equal(await portal.getByRole("link",{name:"Billing",exact:true}).count(),0);
     assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
