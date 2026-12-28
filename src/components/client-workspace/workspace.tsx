@@ -31,6 +31,8 @@ import { formatWhen, mailtoHref, telHref } from "@/lib/inquiries";
 import { cn } from "@/lib/utils";
 import { MailboxConnection, MailboxThread } from "./mailbox";
 import { LeadText, WorkspacePhone, LeadCalls } from "./phone";
+import { monthKey, monthLabel, monthRows, type Article } from "@/lib/compass-connect";
+import { ConnectDashboard, ConnectMarketing, ConnectNav, type ConnectTab } from "./connect";
 import { LeadPipeline } from "./pipeline";
 
 type Props = {
@@ -45,6 +47,7 @@ type Props = {
   basePath: string;
   openLead?: boolean;
   error?: string | null;
+  articles?: Article[] | null;
   preview?: boolean;
 };
 
@@ -58,15 +61,19 @@ export function ClientWorkspace({
   rows,
   now,
   total,
-  selected,
+  selected: current,
   notes,
   events,
   basePath,
   openLead = false,
   error,
+  articles = null,
   preview = false,
 }: Props) {
-  const [view, setView] = useState<"dashboard" | "leads" | "pipeline" | "inbox">(
+  const connect = articles !== null && !preview;
+  const [period, setPeriod] = useState(() => monthKey(now));
+  const [filterMonth, setFilterMonth] = useState("");
+  const [view, setView] = useState<ConnectTab | "inbox">(
     openLead ? "leads" : "dashboard",
   );
   const [mailConnected, setMailConnected] = useState(false);
@@ -76,18 +83,28 @@ export function ClientWorkspace({
   const [recentOnly, setRecentOnly] = useState(false);
   const [channel, setChannel] = useState<"email" | "sms">("email");
   const summary = useMemo(() => workspaceSummary(rows, now), [rows, now]);
+  function browse(nextStatus: string, month = "") {
+    setFilterMonth(month);
+    setRecentOnly(false);
+    setStatus(nextStatus);
+    setWebsite("");
+    setQuery("");
+    setView("leads");
+  }
   const visible = useMemo(
     () =>
-      filterWorkspace(rows, query, status, website).filter(
+      filterWorkspace(filterMonth ? monthRows(rows, filterMonth, now) : rows, query, status, website).filter(
         (row) =>
           !recentOnly ||
           (Date.parse(row.received_at) >= now - 7 * 86400000 &&
             Date.parse(row.received_at) <= now),
       ),
-    [rows, query, status, website, recentOnly, now],
+    [rows, query, status, website, recentOnly, now, filterMonth],
   );
   const limited = total != null && total > rows.length;
   const leadLink = (id: string) => `${basePath}?lead=${encodeURIComponent(id)}`;
+  const selected = !connect || (openLead && current && (!filterMonth && !status && !query && !website || visible.some(row => row.id === current.id)))
+    ? current : null;
   const phone = selected && telHref(selected.phone_e164, selected.phone);
   const email = selected && mailtoHref(selected.email, businessName);
 
@@ -96,8 +113,10 @@ export function ClientWorkspace({
       className="overflow-hidden rounded-3xl border border-slate-200 bg-[#f5f7fb] text-slate-900 shadow-xl"
       data-client-workspace
     >
+      {connect && <ConnectNav view={view === "inbox" ? "leads" : view} total={total ?? rows.length}
+        change={tab => tab === "leads" ? browse("") : setView(tab)} />}
       <div className="flex min-h-[820px] flex-col lg:flex-row">
-        <aside className="flex shrink-0 flex-col bg-[#101d35] p-5 text-white lg:w-56 lg:p-6">
+        {!connect && <aside className="flex shrink-0 flex-col bg-[#101d35] p-5 text-white lg:w-56 lg:p-6">
           <div className="flex items-center gap-3">
             <span className="grid size-10 place-items-center rounded-xl border border-white/15 bg-white/5">
               <Compass className="size-6 text-orange-400" aria-hidden="true" />
@@ -177,13 +196,18 @@ export function ClientWorkspace({
               POWERED BY COMPASS MARKETING
             </p>
           </div>
-        </aside>
+        </aside>}
 
         <section
           aria-label="Workspace content"
           className="min-w-0 flex-1 p-4 sm:p-7 xl:p-9"
         >
-          <header className="mb-7 flex flex-wrap items-start justify-between gap-4">
+          {connect ? (
+            <header className="mb-5">
+              <p className={smallLabel}>{businessName}</p>
+              <h1 className="mt-2 text-2xl font-semibold capitalize tracking-tight sm:text-3xl">{view}</h1>
+            </header>
+          ) : <header className="mb-7 flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className={smallLabel}>{businessName}</p>
               <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
@@ -209,7 +233,7 @@ export function ClientWorkspace({
               <span className="size-1.5 rounded-full bg-orange-500" />
               {preview ? "Workspace preview" : "Client workspace"}
             </span>
-          </header>
+          </header>}
           {preview && (
             <p className="mb-5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs leading-5 text-blue-900">
               Review version using this client&apos;s real inquiries. Notes and
@@ -217,15 +241,18 @@ export function ClientWorkspace({
               send real messages.
             </p>
           )}
+          <div hidden={connect && view !== "leads"}>
           <MailboxConnection
             clientId={clientId}
             onConnected={setMailConnected}
           />
+          </div>
           <WorkspacePhone
+            hideIdle={connect && (view !== "leads" || !selected)}
             clientId={clientId}
-            inquiryId={selected?.id}
-            leadName={selected?.name}
-            leadPhone={selected?.phone_e164}
+            inquiryId={!connect || view === "leads" ? selected?.id : undefined}
+            leadName={!connect || view === "leads" ? selected?.name : undefined}
+            leadPhone={!connect || view === "leads" ? selected?.phone_e164 : undefined}
           />
           {error && (
             <p
@@ -243,13 +270,19 @@ export function ClientWorkspace({
             </p>
           )}
 
-          {(view === "dashboard" || view === "pipeline") && (
+          {connect && view === "dashboard" && !error && (
+            <ConnectDashboard rows={rows} now={now} total={total ?? rows.length} leadLink={leadLink}
+              browse={browse} month={period} setMonth={setPeriod} onOpen={() => browse("")} />
+          )}
+          {connect && view === "marketing" && <ConnectMarketing articles={articles} />}
+          {((!connect && view === "dashboard") || view === "pipeline") && (
             <LeadPipeline
               rows={rows}
               basePath={basePath}
               board={view === "pipeline"}
               unavailable={!!error}
               onStage={(stage) => {
+                setFilterMonth("");
                 setStatus(stage);
                 setQuery("");
                 setWebsite("");
@@ -257,6 +290,7 @@ export function ClientWorkspace({
                 setView("leads");
               }}
               onOpen={() => {
+                setFilterMonth("");
                 setStatus("");
                 setQuery("");
                 setWebsite("");
@@ -266,7 +300,7 @@ export function ClientWorkspace({
             />
           )}
 
-          {view === "dashboard" && (
+          {!connect && view === "dashboard" && (
             <>
               <section
                 aria-label="Inquiry summary"
@@ -416,7 +450,7 @@ export function ClientWorkspace({
             </>
           )}
 
-          {view !== "pipeline" && <section
+          {(connect ? view === "leads" : view !== "pipeline") && <section
             className={cn(panel, "overflow-hidden")}
             aria-label="Lead workspace"
           >
@@ -446,6 +480,12 @@ export function ClientWorkspace({
                   className="h-10 w-full min-w-0 bg-transparent text-sm outline-none"
                 />
               </label>
+              {filterMonth && (
+                <button type="button" onClick={() => setFilterMonth("")}
+                  className="min-h-10 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs text-blue-800">
+                  {monthLabel(filterMonth)} ×
+                </button>
+              )}
               {recentOnly && (
                 <button
                   type="button"
@@ -489,7 +529,7 @@ export function ClientWorkspace({
                     <li key={row.id}>
                       <Link
                         href={leadLink(row.id)}
-                        scroll={false}
+                        scroll={!connect ? false : undefined}
                         className={cn(
                           "block border-l-[3px] p-4 transition hover:bg-slate-50",
                           selected?.id === row.id
@@ -534,7 +574,7 @@ export function ClientWorkspace({
                 )}
               </div>
               {selected ? (
-                <div className="min-w-0 p-4 sm:p-5">
+                <div className={cn("min-w-0 p-4 sm:p-5", connect && openLead && "max-xl:order-first")}>
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h2 className="text-lg font-semibold">{selected.name}</h2>
@@ -569,7 +609,7 @@ export function ClientWorkspace({
                     )}
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                    <p className={smallLabel}>Original website inquiry</p>
+                    <p className={smallLabel}>{connect ? "Original inquiry" : "Original website inquiry"}</p>
                     <p className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
                       {selected.message}
                     </p>
@@ -577,6 +617,7 @@ export function ClientWorkspace({
                       Received {formatWhen(selected.received_at)}
                     </p>
                   </div>
+                  {connect && <h3 className="mt-5 font-semibold">Inbox</h3>}
                   <div className="mt-5 rounded-xl border border-slate-200">
                     <div
                       className="flex gap-1 border-b border-slate-200 p-2"

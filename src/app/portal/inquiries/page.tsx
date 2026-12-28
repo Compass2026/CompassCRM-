@@ -2,6 +2,7 @@ import { hasPortalReportingAccess } from "@/lib/portal-access";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { loadInquiries, loadInquiry } from "@/lib/inquiries-data";
+import { connectArticles } from "@/lib/compass-connect";
 import { ClientWorkspace } from "@/components/client-workspace/workspace";
 import { InquiryList } from "@/components/inquiries/inquiry-views";
 import { isInquiryStatus } from "@/lib/inquiries";
@@ -62,7 +63,8 @@ export default async function PortalInquiriesPage({
       notes={detail?.notes ?? []}
       events={detail?.events ?? []}
       basePath="/portal/inquiries"
-        openLead={!!lead}
+      openLead={!!lead}
+      articles={connectArticles("connect_articles" in on ? on.connect_articles : null)}
       error={list.error}
     />
   );

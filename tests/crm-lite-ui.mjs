@@ -405,6 +405,35 @@ try {
   assert.ok(await other.getByRole("link", { name: "Reports", exact: true }).isVisible(), "other clients retain reporting");
   ok("Leads-only: home and direct reporting URLs redirect; notes and mobile workspace work; preview is team-only without agency navigation; other clients retain reporting");
 
+  // A pilot enrollment changes only that leads-only membership.
+  sql(`update crm_lite_settings set workspace_enabled=true where client_id='${CLIENT_A}';
+    insert into connect_pilot_access(portal_user_id,client_id)
+      select id,client_id from portal_users where auth_user_id='${PORTAL_A.id}';
+    insert into content_posts(client_id,title,owner,url,status,origin,published_at) values
+      ('${CLIENT_A}','Published safety guide','TOM','https://a.example.test/guide','published','compass','2025-01-01')`);
+  for (const width of [390,1280]) {
+    await portal.setViewportSize({width,height:844});
+    await portal.goto(`${base}/portal/inquiries`, { waitUntil:"networkidle" });
+    const nav=portal.getByRole("navigation",{name:"Compass Connect"});
+    await nav.waitFor();
+    assert.deepEqual(await nav.getByRole("button").allTextContents(),["Dashboard","Leads3","Pipeline","Marketing"]);
+    await portal.getByRole("region",{name:"Monthly performance"}).waitFor();
+    await shot(portal,"connect-dashboard-"+width);
+    await portal.getByRole("button",{name:/View all leads/}).click();
+    await portal.getByLabel("Search leads").waitFor();
+    await nav.getByText("Pipeline").click();
+    await portal.getByRole("region",{name:"Lead pipeline"}).waitFor();
+    await nav.getByText("Marketing").click();
+    await portal.getByRole("link",{name:/Published safety guide/}).waitFor();
+    assert.equal(await portal.getByRole("link",{name:"Billing",exact:true}).count(),0);
+    assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+    await portal.goto(`${base}/portal/inquiries?lead=${first.inquiry_id}`,{waitUntil:"networkidle"});
+    await portal.getByRole("heading",{name:"Inbox",exact:true}).waitFor();
+    await portal.getByRole("button",{name:"Text message",exact:true}).waitFor();
+    await portal.goto(`${base}/portal/billing`,{waitUntil:"networkidle"});
+    assert.ok(portal.url().endsWith("/portal/inquiries"));
+  }
+  ok("Connect pilot: dashboard, leads, pipeline, published links and lead inbox on mobile and desktop");
   assert.equal(twilio.sent.length, 0, "no text was sent");
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);
