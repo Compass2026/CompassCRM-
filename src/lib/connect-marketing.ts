@@ -1,10 +1,8 @@
 export type Snapshot = {start:string; end:string};
-type Ranking = {kind:"organic"|"map_pack"; at:string; placed:number; tracked:number};
 type Site = {
   host:string; pushed:string|null;
   traffic:(Snapshot & {sessions:number;views:number})|null;
   search:(Snapshot & {clicks:number;impressions:number})|null;
-  ranks:Ranking[];
 };
 type Post = {state:"published";at:string;url:string}|{state:"scheduled";at:string;url:null};
 export type Channel = {platform:"facebook"|"google_business";state:"missing"|"off"|"check"|"enabled";posts:Post[]};
@@ -29,13 +27,7 @@ export function marketingFeed(raw:unknown,now:number):Marketing|null {
   for(const s of raw.sites){
     if(!object(s)||typeof s.host!=="string"||!/^([a-z0-9-]+\.)+[a-z0-9-]+$/.test(s.host))continue;
     const t=s.traffic,g=s.search;
-    const ranks:Ranking[]=[];
-    for(const r of Array.isArray(s.ranks)?s.ranks:[]){
-      if(object(r)&&(r.kind==="organic"||r.kind==="map_pack")&&stamp(r.at)&&Date.parse(r.at)<=now&&
-        integer(r.placed)&&integer(r.tracked)&&r.placed<=r.tracked&&r.tracked>0)
-        ranks.push({kind:r.kind,at:r.at,placed:r.placed,tracked:r.tracked});
-    }
-    sites.push({host:s.host,pushed:stamp(s.pushed)&&Date.parse(s.pushed)<=now?s.pushed:null,ranks,
+    sites.push({host:s.host,pushed:stamp(s.pushed)&&Date.parse(s.pushed)<=now?s.pushed:null,
       traffic:period(t)&&integer(t.sessions)&&integer(t.views)?{start:t.start,end:t.end,sessions:t.sessions,views:t.views}:null,
       search:period(g)&&integer(g.clicks)&&integer(g.impressions)?{start:g.start,end:g.end,clicks:g.clicks,impressions:g.impressions}:null});
   }

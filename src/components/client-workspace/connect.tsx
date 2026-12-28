@@ -165,14 +165,6 @@ export function ConnectMarketing({ articles,marketing }: { articles: Article[]; 
               {s.search?<><p className="mt-1 text-sm"><strong>{s.search.clicks.toLocaleString("en-US")}</strong> clicks · <strong>{s.search.impressions.toLocaleString("en-US")}</strong> impressions</p>
               <p className="mt-1 text-xs text-slate-600">{range(s.search)}</p></>:<p className="mt-1 text-sm text-slate-600">No search data yet</p>}
             </div>
-            <div className="border-t border-slate-100 pt-3 text-sm">
-              <h4 className="font-semibold">Keyword rankings</h4>
-              {s.ranks.map(r=><div key={r.kind} className="mt-2 flex flex-wrap justify-between gap-x-2">
-                <span>{r.kind==="organic"?"Organic top 10":"Maps top 3"}</span>
-                <strong>{r.placed} of {r.tracked}</strong>
-                <time className="w-full text-xs text-slate-600" dateTime={r.at}>{calendar(r.at)}</time></div>)}
-              {!s.ranks.length&&<p className="mt-2 text-slate-600">No site-specific rankings yet</p>}
-            </div>
             <a href="#connect-articles" onClick={()=>setSite(s.host)} className={action+" mt-3"}>Published articles ({articles.filter(a=>a.site===s.host).length}) <ArrowRight className="size-4" aria-hidden/></a>
           </article>)}
         </div>

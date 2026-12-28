@@ -10,13 +10,14 @@ test("Marketing treats missing values separately from zero and validates public 
   const good={state:"published",at:"2026-11-01T12:00:00Z",url:"https://www.facebook.com/123_45"};
   const next={state:"scheduled",at:"2027-01-01T12:00:00Z",url:"private",copy:"unapproved"};
   const input={
-    sites:[{host:"good.test",traffic:{...range,sessions:0,views:3},search:{...range,clicks:1},ranks:[]},{host:"javascript:alert(1)"}],
+    sites:[{host:"good.test",traffic:{...range,sessions:0,views:3},search:{...range,clicks:1},ranks:[{kind:"organic",at:good.at,placed:4,tracked:50}]},{host:"javascript:alert(1)"}],
     channels:[{platform:"facebook",state:"enabled",posts:[good,good,next,{...good,url:"https://facebook.com.attacker.test/a"}, {...good,url:"https://facebook.com/2_3?secret=1"}]},
       {platform:"google_business",state:"off",posts:[good,next]}]
   };
   const data=marketingFeed(input,now);
   assert.equal(data.sites.length,1);assert.equal(data.sites[0].traffic.sessions,0);
   assert.equal(data.sites[0].search,null);
+  assert.equal("ranks" in data.sites[0],false,"Discard legacy ranking data before rendering Connect");
   assert.deepEqual(data.channels[0].posts,[good,{state:"scheduled",at:next.at,url:null}]);
   assert.deepEqual(data.channels[1].posts,[]);
   assert.equal(marketingFeed(null,now),null);
