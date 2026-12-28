@@ -240,6 +240,7 @@ export function LeadText({
   );
 }
 export function WorkspacePhone({
+  hideIdle = false,
   clientId,
   inquiryId,
   leadName,
@@ -249,6 +250,7 @@ export function WorkspacePhone({
   inquiryId?: string;
   leadName?: string;
   leadPhone?: string | null;
+  hideIdle?: boolean;
 }) {
   const callable = !!leadPhone && /^\+[1-9][0-9]{7,14}$/.test(leadPhone);
   const device = useRef<Device | null>(null),
@@ -373,6 +375,7 @@ export function WorkspacePhone({
   }
   return (
     <section
+      hidden={hideIdle && !busy && !incoming && !connected && !hasCall}
       aria-label="Browser calling on the business line"
       className="mb-5 rounded-xl border border-slate-200 bg-white p-4 text-sm"
     >
