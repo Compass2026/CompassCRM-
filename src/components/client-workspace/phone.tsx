@@ -451,8 +451,8 @@ export function WorkspacePhone({
       )}
       {readiness?.recording_enabled && (
         <p className="mt-2 text-xs text-slate-600">
-          Browser calls can be recorded with permission. Compass does not record
-          calls forwarded to a cell phone or mobile callbacks.
+          Browser calls can be recorded with permission. When mobile recording is enabled,
+          both people must press 1 on their own prompts. A call from your personal dialer stays outside Compass.
           {readiness.summaries_enabled && " Check call history for summaries of recorded calls."}
         </p>
       )}
@@ -556,7 +556,7 @@ export function LeadCalls({
         setCallbackNotice(d.callback.status === "failed"
           ? "The call could not be placed. Please try again shortly."
           : d.callback.duplicate ? "This callback request was already received. Check the call log for its status."
-          : `Calling the business mobile ending ${d.callback_mobile_last_four}. Answer and press 1 to connect to the customer.`);
+          : `Calling the business mobile ending ${d.callback_mobile_last_four}. Answer and follow the voice prompt.`);
       }
     } catch (e) {
       if (scope === historyScope.current) setError(e instanceof Error ? e.message : "Callback could not be started. Check your mobile before retrying.");
@@ -588,7 +588,7 @@ export function LeadCalls({
       {callbackConfig?.callback_ready && (
         <p className="mt-2 text-xs text-slate-600">
           Call back rings the business mobile ending {callbackConfig.callback_mobile_last_four} first.
-          Answer and press 1. The customer sees {formatPhone(callbackConfig.number)}.
+          Follow the voice prompt to choose how to connect. The customer sees {formatPhone(callbackConfig.number)}.
         </p>
       )}
       {callbackNotice && <p role="status" className="mt-2 text-sm text-blue-800">{callbackNotice}</p>}

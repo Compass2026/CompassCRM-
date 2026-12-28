@@ -5,9 +5,9 @@ import {createIncomingCall} from '../supabase/functions/client-incoming-call/han
 const ac='AC'+'a'.repeat(32), parent='CA'+'b'.repeat(32), child='CA'+'c'.repeat(32);
 const base='https://example.test/functions/v1/client-incoming-call';
 function fixture(){
- const rows={communication_accounts:[{client_id:'client',provider_account_sid:ac,provider:'twilio',status:'active'}],client_voice_settings:[{client_id:'client',enabled:true,forward_number:'+12025550102',forward_business_id:true,forward_screen_url:'https://handler.twilio.com/twiml/EH'+'a'.repeat(32)}],client_voice_calls:[]};
+ const rows={crm_lite_settings:[{client_id:'client',display_name:'Example & Co'}],communication_accounts:[{client_id:'client',provider_account_sid:ac,provider:'twilio',status:'active'}],client_voice_settings:[{client_id:'client',enabled:true,forward_number:'+12025550102',forward_business_id:true,forward_screen_url:'https://handler.twilio.com/twiml/EH'+'a'.repeat(32)}],client_voice_calls:[]};
  const writes=[];
- const db={rows,writes,rpc:async(name,p)=>{if(name==='communication_subaccount_secrets')return {data:{auth_token:'token'}};writes.push(p); const c={id:'call',client_id:'client',direction:'inbound',provider_sid:p.p_sid,status:'ringing',from_number:p.p_from,to_number:p.p_to};rows.client_voice_calls.push(c);return {data:c};},from(table){let filters=[],update;const q={select(){return q;},eq(k,v){filters.push(r=>r[k]===v);return q;},update(v){update=v;return q;},maybeSingle:async()=>({data:rows[table].find(r=>filters.every(f=>f(r)))}),then(resolve){const matches=rows[table].filter(r=>filters.every(f=>f(r)));if(update)matches.forEach(r=>Object.assign(r,update));return Promise.resolve({data:matches}).then(resolve);}};return q;}};
+ const db={rows,writes,rpc:async(name,p)=>{if(name==='communication_subaccount_secrets')return {data:{auth_token:'token',api_key:'key',api_secret:'secret'}};writes.push(p); const c={id:'call',client_id:'client',direction:'inbound',recording_consent:'not_requested',provider_sid:p.p_sid,status:'ringing',from_number:p.p_from,to_number:p.p_to};rows.client_voice_calls.push(c);return {data:c};},from(table){let filters=[],update;const q={select(){return q;},eq(k,v){filters.push(r=>r[k]===v);return q;},is(k,v){filters.push(r=>(r[k]??null)===v);return q;},update(v){update=v;return q;},maybeSingle:async()=>({data:rows[table].find(r=>filters.every(f=>f(r)))}),then(resolve){const matches=rows[table].filter(r=>filters.every(f=>f(r)));if(update)matches.forEach(r=>Object.assign(r,update));return Promise.resolve({data:matches}).then(resolve);}};return q;}};
  return db;
 }
 const params={AccountSid:ac,CallSid:parent,From:'+12025550101',To:'+18005550100'};
@@ -41,4 +41,56 @@ test('a callback cannot update another account or unrelated parent',async()=>{
  assert.equal((await fn(signed('/status',{...params,CallSid:child,ParentCallSid:'CA'+'d'.repeat(32),CallStatus:'completed'}))).status,404);
  assert.equal((await fn(signed('/finished',{...params,AccountSid:'AC'+'e'.repeat(32),DialCallStatus:'completed'}))).status,403);
  assert.equal(db.rows.client_voice_calls[0].status,'ringing');
+});
+
+function forwardRecording(){
+ const db=fixture(), events=[];
+ const settings=db.rows.client_voice_settings[0];
+ Object.assign(settings,{recording_enabled:true,mobile_recording_enabled:true});
+ const fn=createIncomingCall(db,base,webhooks.validateRequest,async(url,o)=>{
+   events.push({url,method:o.method,body:new URLSearchParams(o.body)});
+   return Response.json(o.method==='GET'?{sid:child,account_sid:ac,parent_call_sid:parent,direction:'outbound-dial',to:settings.forward_number}:{sid:'RE'+'1'.repeat(32)});
+ });
+ const result=(digit)=>fn(signed('/permission?call=call',{...params,Digits:digit}));
+ const second=(digit)=>fn(signed('/screen-result?call=call',{...params,CallSid:child,To:settings.forward_number,Digits:digit}));
+ return {fn,db,events,settings,result,second};
+}
+test('forwarding only records after two signed decisions and verification of the dialed leg',async()=>{
+ const f=forwardRecording();
+ const prompt=await (await f.fn(signed('/incoming'))).text();
+ assert.match(prompt,/recording and transcription/);assert.match(prompt,/actionOnEmptyResult="true"/);
+ assert.doesNotMatch(prompt,/<Dial|record=/);
+ const dial=await (await f.result('1')).text();
+ assert.match(dial,/screen\?call=call/);assert.match(dial,/callerId="\+18005550100"/);
+ assert.doesNotMatch(dial,/record=/);
+ const screen=await (await f.fn(signed('/screen?call=call',{...params,To:f.settings.forward_number,CallSid:child}))).text();
+ assert.match(screen,/Example &amp; Co business call/);assert.equal(f.events.length,0);
+ assert.match(await (await f.second('1')).text(),/Recording has started/);
+ assert.equal(f.db.rows.client_voice_calls[0].recording_started,true);
+ await f.second('1');assert.equal(f.events.length,2);
+ assert.equal(f.events[1].body.get('RecordingStatusCallback'),'https://example.test/functions/v1/client-voice-webhook/recording?call=call');
+ assert.equal(f.events[1].body.get('RecordingChannels'),'dual');
+});
+test('caller silence or refusal preserves business ID and the original unrecorded screening',async()=>{
+ for(const d of ['','2','9']){
+  const f=forwardRecording();await f.fn(signed('/incoming'));
+  const dial=await (await f.result(d)).text();
+  assert.match(dial,/handler\.twilio\.com/);assert.match(dial,/callerId="\+18005550100"/);
+  assert.doesNotMatch(dial,/record=|screen\?/);
+  assert.doesNotMatch(await (await f.result('1')).text(),/<Dial/);
+  await f.second('1');assert.equal(f.events.length,0);
+ }
+});
+test('business refusal, voicemail, changed destination or disabled recording cannot start audio',async()=>{
+ for(const d of ['','2','off','wrong']){
+  const f=forwardRecording();await f.fn(signed('/incoming'));await f.result('1');
+  if(d==='off')f.settings.mobile_recording_enabled=false;
+  if(d==='wrong'){
+   assert.equal((await f.fn(signed('/screen-result?call=call',{...params,CallSid:child,Digits:'1'}))).status,403);
+  }else{
+   const answer=await (await f.second(d==='off'?'1':d)).text();
+   assert.match(answer,/without recording/);assert.doesNotMatch(answer,/<Hangup/);
+  }
+  assert.equal(f.events.length,0);
+ }
 });

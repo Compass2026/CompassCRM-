@@ -74,3 +74,49 @@ test('refresh leaves an ambiguous callback open and does not invent missing dura
   assert.equal(f.call.status, 'completed');
   assert.equal(f.call.duration, null);
 });
+
+function callbackRecording(mode='ok'){
+ const f=fixture(), requests=[];
+ Object.assign(f.db.tables.client_voice_settings[0],{recording_enabled:true,mobile_recording_enabled:true});
+ f.fn=createMobileCallback(f.db,base,webhooks.validateRequest,async(url,o)=>{
+   requests.push({url,method:o.method});
+   if(o.method==='GET')return Response.json({sid:child,account_sid:ac,parent_call_sid:mode==='mismatch'?child:parent,to:f.call.to_number,direction:'outbound-dial'});
+   if(mode==='unknown')throw Error('timeout');
+   return Response.json({sid:'RE'+'2'.repeat(32)});
+ });
+ const customer=(Digits,path='/screen-result')=>f.fn(signed(path,{CallSid:child,To:f.call.to_number,Digits}));
+ return {...f,requests,customer};
+}
+test('callback connects unrecorded on operator 3, still cancels on 2 or missing confirmation',async()=>{
+ for(const Digits of ['3','2','']){
+  const f=callbackRecording();
+  assert.match(await (await f.fn(signed('/answer'))).text(),/Press 3 to call without recording/);
+  const dial=await (await f.fn(signed('/accept',{Digits}))).text();
+  assert.equal(dial.includes('<Dial'),Digits==='3');
+  assert.doesNotMatch(dial,/screen\?|record=/);
+  await f.customer('1');assert.equal(f.requests.length,0);
+ }
+});
+test('operator acceptance never starts audio by itself, customer silence or 2 leaves the call unrecorded',async()=>{
+ for(const d of ['2','']){
+  const f=callbackRecording();assert.match(await (await accept(f)).text(),/screen\?call=/);
+  assert.match(await (await f.customer('','/screen')).text(),/recording and transcription/);
+  assert.equal(f.requests.length,0);
+  assert.match(await (await f.customer(d)).text(),/without recording/);
+  assert.equal(f.call.recording_consent,'declined');
+  await f.customer('1');assert.equal(f.requests.length,0);
+ }
+});
+test('only the correct customer may consent, recording is never retried on uncertain results',async()=>{
+ for(const mode of ['mismatch','ok','unknown']){
+  const f=callbackRecording(mode);await accept(f);
+  assert.equal((await f.fn(signed('/screen-result',{Digits:'1'}))).status,403);
+  const res=await f.customer('1');
+  if(mode==='mismatch'){assert.equal(res.status,403);assert.equal(f.requests.length,1);continue;}
+  assert.match(await res.text(),mode==='ok'?/has started/:/uncertain/);
+  await f.customer('1');
+  assert.equal(f.requests.filter(r=>r.method==='POST').length,1);
+  assert.equal(!!f.call.recording_started,mode==='ok');
+  assert.equal(f.call.consent_child_sid,child);
+ }
+});

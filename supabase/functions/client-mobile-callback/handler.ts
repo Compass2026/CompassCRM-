@@ -1,14 +1,15 @@
+import { mobileEnabled, mobileScreen } from "../client-phone/mobile-recording.ts";
 import type { DB } from "../client-mailbox/handler.ts";
 import { uuid } from "../client-mailbox/mail.ts";
 import { sid, xmlEscape as esc } from "../client-phone/voice-provider.ts";
 const terminal=["completed","no-answer","busy","failed","canceled"];
 const xml=(body="")=>new Response(`<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`,{headers:{"Content-Type":"text/xml","Cache-Control":"no-store"}});
-export function createMobileCallback(db:DB,base:string,validate:(token:string,signature:string,url:string,p:Record<string,string>)=>boolean) {
+export function createMobileCallback(db:DB,base:string,validate:(token:string,signature:string,url:string,p:Record<string,string>)=>boolean,request:typeof fetch=fetch) {
   async function one(table:string,filters:Record<string,unknown>){let q=db.from(table).select("*");for(const[k,v]of Object.entries(filters))q=q.eq(k,v);const r=await q.maybeSingle();if(r.error)throw Error("database");return r.data;}
   return async(req:Request)=>{
     if(req.method!=="POST")return new Response("Method not allowed",{status:405});
     const url=new URL(req.url),path=url.pathname.split("/client-mobile-callback")[1],id=url.searchParams.get("call");
-    if(!["/answer","/accept","/mobile-status","/customer-status","/finished"].includes(path)||!uuid(id))return new Response("Not found",{status:404});
+    if(!["/answer","/accept","/screen","/screen-result","/mobile-status","/customer-status","/finished"].includes(path)||!uuid(id))return new Response("Not found",{status:404});
     const raw=await req.text();if(raw.length>20000)return new Response("Too large",{status:413});
     const p=Object.fromEntries(new URLSearchParams(raw));
     if(!sid(p.AccountSid,"AC")||!sid(p.CallSid,"CA"))return new Response("Invalid call",{status:400});
@@ -17,6 +18,11 @@ export function createMobileCallback(db:DB,base:string,validate:(token:string,si
       if(!call?.callback_request_id)return new Response("Not found",{status:404});
       const creds=await db.rpc("communication_subaccount_secrets",{p_account_sid:p.AccountSid});
       if(creds.error||!creds.data?.auth_token||!validate(creds.data.auth_token,req.headers.get("x-twilio-signature")||"",base+path+url.search,p))return new Response("Forbidden",{status:403});
+      if(path==="/screen" || path==="/screen-result") {
+        if(!["dialing","connected"].includes(call.callback_phase))return xml();
+        const settings=await one("client_voice_settings",{client_id:call.client_id});
+        return await mobileScreen(db,base,path,p,call,settings,request);
+      }
       const child=path==="/customer-status";
       if(child) {
         if(p.ParentCallSid!==call.provider_sid||p.To!==call.to_number||p.From!==call.from_number||
@@ -47,15 +53,21 @@ export function createMobileCallback(db:DB,base:string,validate:(token:string,si
         }
         if(path==="/answer") {
           if(!["starting","uncertain","waiting"].includes(call.callback_phase))return xml("<Hangup/>");
-          if(!await move({callback_phase:"waiting",status:"waiting-for-mobile-confirmation"}))return xml("<Hangup/>");
+          if(!await move({callback_phase:"waiting",status:"waiting-for-mobile-confirmation",
+            ...(mobileEnabled(settings)?{recording_requested:true,recording_consent:"pending"}:{})}))return xml("<Hangup/>");
           const digits=call.to_number.replace(/\D/g,"").split("").join(" ");
+          if(mobileEnabled(settings)) return xml(`<Gather input="dtmf" numDigits="1" timeout="12" actionOnEmptyResult="true" action="${esc(base+"/accept?call="+id)}" method="POST"><Say>Business callback to ${esc(digits)}. Press 1 to call and agree to recording and transcription if the customer agrees. Press 3 to call without recording. Press 2 to cancel.</Say></Gather><Hangup/>`);
           return xml(`<Gather input="dtmf" numDigits="1" timeout="12" actionOnEmptyResult="true" action="${esc(base+"/accept?call="+id)}" method="POST"><Say>Business callback. Press 1 to call ${esc(digits)} using your business number. Press any other key to cancel.</Say></Gather><Hangup/>`);
         }
         if(call.callback_phase!=="waiting")return xml("<Hangup/>");
-        if(p.Digits!=="1"){await move({callback_phase:"finished",status:"callback-canceled"});return xml("<Say>Callback canceled.</Say><Hangup/>");}
-        if(!await move({callback_phase:"dialing",status:"calling-customer"}))return xml("<Hangup/>");
+        const offered=call.recording_requested && call.recording_consent==="pending";
+        if(p.Digits!=="1"&&!(offered&&p.Digits==="3")){await move({callback_phase:"finished",status:"callback-canceled"});return xml("<Say>Callback canceled.</Say><Hangup/>");}
+        const ask=offered && mobileEnabled(settings) && p.Digits==="1";
+        const choice=ask?{mobile_first_consent_at:new Date().toISOString()}:
+          offered?{recording_consent:"declined",consent_at:new Date().toISOString()}:{};
+        if(!await move({callback_phase:"dialing",status:"calling-customer",...choice}))return xml("<Hangup/>");
         const limit=Math.max(60,Math.min(3600,Number(settings.max_call_seconds)||3600));
-        return xml(`<Say>Connecting your call.</Say><Dial callerId="${esc(call.from_number)}" timeout="30" timeLimit="${limit}" answerOnBridge="true" action="${esc(base+"/finished?call="+id)}" method="POST"><Number statusCallback="${esc(base+"/customer-status?call="+id)}" statusCallbackMethod="POST" statusCallbackEvent="initiated ringing answered completed">${esc(call.to_number)}</Number></Dial><Hangup/>`);
+        return xml(`<Say>Connecting your call.</Say><Dial callerId="${esc(call.from_number)}" timeout="30" timeLimit="${limit}" answerOnBridge="true" action="${esc(base+"/finished?call="+id)}" method="POST"><Number${ask?` url="${esc(base+"/screen?call="+id)}" method="POST"`:""} statusCallback="${esc(base+"/customer-status?call="+id)}" statusCallbackMethod="POST" statusCallbackEvent="initiated ringing answered completed">${esc(call.to_number)}</Number></Dial><Hangup/>`);
       }
       if(path==="/mobile-status") {
         if(!terminal.includes(p.CallStatus))return new Response("Invalid status",{status:400});
