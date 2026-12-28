@@ -19,7 +19,7 @@ export function SalesBadge({row}:{row:InquiryRow}) {
 }
 
 const dollars=(n?:number|null)=>n==null?"":(n/100).toFixed(2);
-export function SalesEditor({lead,rows,now}:{lead:InquiryRow;rows:InquiryRow[];now:number}) {
+export function SalesEditor({readOnly=false,lead,rows,now}:{readOnly?:boolean;lead:InquiryRow;rows:InquiryRow[];now:number}) {
   const saved=lead.connect_sale;
   const initial=salesStage(lead);
   const [stage,setStage]=useState<string>(initial==="closed"?"":initial);
@@ -39,7 +39,7 @@ export function SalesEditor({lead,rows,now}:{lead:InquiryRow;rows:InquiryRow[];n
       <SalesBadge row={lead}/>
     </div>
     {initial==="closed"&&<p className="mt-2 text-sm text-slate-600">No outcome recorded. Verify the result before counting this lead as won or lost.</p>}
-    <form action={action} className="mt-3 text-xs font-medium">
+    <form action={readOnly ? undefined : action} onSubmit={readOnly ? event => event.preventDefault() : undefined} className="mt-3 text-xs font-medium">
       <fieldset disabled={pending} className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label className="min-w-0">Sales stage
           <select name="stage" className={input} required value={stage} onChange={e=>setStage(e.target.value)}>

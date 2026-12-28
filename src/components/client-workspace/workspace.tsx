@@ -64,6 +64,12 @@ const panel = "rounded-2xl border border-slate-200 bg-white shadow-sm";
 const smallLabel =
   "text-[11px] font-semibold uppercase tracking-[.13em] text-slate-500";
 
+// Keep fields and channel history visible while leaving navigation interactive.
+function PreviewControls({ preview, children }: { preview: boolean; children: React.ReactNode }) {
+  if (!preview) return <>{children}</>;
+  return <fieldset disabled className="min-w-0 [&_button]:cursor-not-allowed [&_button]:opacity-50">{children}</fieldset>;
+}
+
 export function ClientWorkspace({
   clientId,
   businessName,
@@ -80,7 +86,7 @@ export function ClientWorkspace({
   marketing = null,
   preview = false,
 }: Props) {
-  const connect = articles !== null && !preview;
+  const connect = articles !== null;
   const jobs = useMemo(()=>rows.filter(primaryLead),[rows]);
   const [period, setPeriod] = useState(() => monthKey(now));
   const [filterMonth, setFilterMonth] = useState("");
@@ -258,9 +264,7 @@ export function ClientWorkspace({
           </header>}
           {preview && (
             <p className="mb-5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs leading-5 text-blue-900">
-              Review version using this client&apos;s real inquiries. Notes and
-              status changes save to the CRM. Enabled communication channels
-              send real messages.
+              <strong>Read-only preview</strong> · Live client data. Calls, sending and edits are disabled.
             </p>
           )}
           <div hidden={connect && (view !== "leads" || !selected)}>
@@ -269,13 +273,15 @@ export function ClientWorkspace({
               onConnected={setMailConnected}
             />
           </div>
-          <WorkspacePhone
-            hideIdle={connect && (view !== "leads" || !selected)}
-            clientId={clientId}
-            inquiryId={!connect || view === "leads" ? selected?.id : undefined}
-            leadName={!connect || view === "leads" ? selected?.name : undefined}
-            leadPhone={!connect || view === "leads" ? selected?.phone_e164 : undefined}
-          />
+          <PreviewControls preview={preview}>
+            <WorkspacePhone readOnly={preview}
+              hideIdle={connect && (view !== "leads" || !selected)}
+              clientId={clientId}
+              inquiryId={!connect || view === "leads" ? selected?.id : undefined}
+              leadName={!connect || view === "leads" ? selected?.name : undefined}
+              leadPhone={!connect || view === "leads" ? selected?.phone_e164 : undefined}
+            />
+          </PreviewControls>
           {error && (
             <p
               role="alert"
@@ -630,7 +636,7 @@ export function ClientWorkspace({
                     {connect ? <SalesBadge row={selected}/> : <StatusBadge status={selected.status} />}
                     {phone && (
                       <a
-                        href={phone}
+                        href={preview ? undefined : phone} aria-disabled={preview || undefined}
                         title="Opens your device's phone app. The call shows your own number, not the business line, and isn't logged in Compass."
                         className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3 py-1 text-xs"
                       >
@@ -640,7 +646,7 @@ export function ClientWorkspace({
                     )}
                     {email && (
                       <a
-                        href={email}
+                        href={preview ? undefined : email} aria-disabled={preview || undefined}
                         className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3 py-1 text-xs"
                       >
                         <Mail className="size-3" aria-hidden="true" /> Open
@@ -651,9 +657,11 @@ export function ClientWorkspace({
                   {connect && repeats.has(selected.id) && <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
                     Another inquiry shares this email or phone. Review the requests before treating them as duplicates.
                   </p>}
-                  {connect && <SourceEditor key={selected.id+":"+(selected.connect_source?.revision??0)} lead={selected} rows={rows} leadLink={leadLink}/>}
-                  {connect && primaryLead(selected) && <SalesEditor key={selected.id+":"+(selected.connect_sale?.revision??0)+":"+selected.status_changed_at} lead={selected} rows={rows} now={now}/>}
-                  {connect && <FollowupEditor key={selected.id + ":" + (selected.connect_followup?.revision ?? 0)} lead={selected} now={now} />}
+                  {connect && <PreviewControls preview={preview}>
+                  <SourceEditor readOnly={preview} key={selected.id+":"+(selected.connect_source?.revision??0)} lead={selected} rows={rows} leadLink={leadLink}/>
+                  {connect && primaryLead(selected) && <SalesEditor readOnly={preview} key={selected.id+":"+(selected.connect_sale?.revision??0)+":"+selected.status_changed_at} lead={selected} rows={rows} now={now}/>}
+                  {connect && <FollowupEditor readOnly={preview} key={selected.id + ":" + (selected.connect_followup?.revision ?? 0)} lead={selected} now={now} />}
+                  </PreviewControls>}
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <p className={smallLabel}>{connect ? "Original inquiry" : "Original website inquiry"}</p>
                     <p className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
@@ -698,32 +706,38 @@ export function ClientWorkspace({
                       ))}
                     </div>
                     {channel === "email" ? (
-                      <MailboxThread
-                        key={selected.id}
-                        clientId={clientId}
-                        inquiryId={selected.id}
-                        recipient={selected.email}
-                        connected={mailConnected}
-                      />
+                      <PreviewControls preview={preview}>
+                        <MailboxThread readOnly={preview}
+                          key={selected.id}
+                          clientId={clientId}
+                          inquiryId={selected.id}
+                          recipient={selected.email}
+                          connected={mailConnected}
+                        />
+                      </PreviewControls>
                     ) : (
-                      <LeadText
-                        key={selected.id}
-                        clientId={clientId}
-                        inquiryId={selected.id}
-                      />
+                      <PreviewControls preview={preview}>
+                        <LeadText readOnly={preview}
+                          key={selected.id}
+                          clientId={clientId}
+                          inquiryId={selected.id}
+                        />
+                      </PreviewControls>
                     )}
                   </div>
-                  <LeadCalls
-                    key={`calls:${selected.id}`}
-                    clientId={clientId}
-                    inquiryId={selected.id}
-                  />
+                  <PreviewControls preview={preview}>
+                    <LeadCalls readOnly={preview}
+                      key={`calls:${selected.id}`}
+                      clientId={clientId}
+                      inquiryId={selected.id}
+                    />
+                  </PreviewControls>
                   <details className="mt-5 rounded-xl border border-slate-200 p-4">
                     <summary className="cursor-pointer text-sm font-semibold">
                       {connect ? "Internal notes" : "Follow-up and internal notes"}
                     </summary>
                     <div className="mt-4 space-y-5">
-                      {!connect && <StatusControls
+                      {!connect && !preview && <StatusControls
                         key={`status:${selected.id}`}
                         inquiryId={selected.id}
                         status={selected.status}
@@ -746,11 +760,11 @@ export function ClientWorkspace({
                           </p>
                         </article>
                       ))}
-                      <NoteForm
+                      {!preview && <NoteForm
                         key={`note:${selected.id}`}
                         inquiryId={selected.id}
                         path={basePath}
-                      />
+                      />}
                       {!connect && <><p className={smallLabel}>Activity</p>
                       <ol className="space-y-2 border-l border-slate-200 pl-3">
                         {events.map((event) => (

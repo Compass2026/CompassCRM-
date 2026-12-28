@@ -10,7 +10,7 @@ import type { InquiryRow } from "@/lib/inquiries-data";
 const field="mt-1 block min-h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2";
 type Links={rows:InquiryRow[];leadLink:(id:string)=>string};
 
-export function SourceEditor({lead,rows,leadLink}:Links & {lead:InquiryRow}){
+export function SourceEditor({readOnly=false,lead,rows,leadLink}:Links & {readOnly?:boolean;lead:InquiryRow}){
   const review=lead.connect_source;
   const [kind,setKind]=useState<string>(review?.kind??"unreviewed");
   const [choice,setChoice]=useState<string>(review?.source??"auto");
@@ -25,7 +25,7 @@ export function SourceEditor({lead,rows,leadLink}:Links & {lead:InquiryRow}){
     <p className="mt-1 text-slate-600">{signals.map(h=>h.via+" · "+sources[h.source]).join(" / ")||"No tracking evidence on this inquiry."}</p>
     {related.map(row=><Link key={row.id} href={leadLink(row.id)} className="block py-2 font-medium text-blue-800 underline">
       {review.primary?"Primary job":"Linked inquiry"} · {row.name} · {formatWhen(row.received_at)}</Link>)}
-    <form action={action} className="mt-3 grid min-w-0 grid-cols-1 gap-3">
+    <form action={readOnly ? undefined : action} onSubmit={readOnly ? event => event.preventDefault() : undefined} className="mt-3 grid min-w-0 grid-cols-1 gap-3">
       <label>How did they find you?
         <select className={field} name="source" value={choice} onChange={e=>setChoice(e.target.value)}>
           <option value="auto">Use tracking evidence</option>

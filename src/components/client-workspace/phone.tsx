@@ -57,9 +57,11 @@ type PhoneSnapshot = {
 // Unsent text is kept as a private draft in the background. Rules:
 // src/lib/client-phone-composer.ts.
 export function LeadText({
+  readOnly = false,
   clientId,
   inquiryId,
 }: {
+  readOnly?: boolean;
   clientId: string;
   inquiryId: string;
 }) {
@@ -97,7 +99,7 @@ export function LeadText({
       .then((d: PhoneSnapshot) => {
         if (!live) return;
         setData(d);
-        saved.current = d.draft?.body || "";
+        saved.current = readOnly ? "" : d.draft?.body || "";
         setComposer((c) => (c.body ? c : { ...c, body: saved.current }));
       })
       .catch((e) => {
@@ -107,10 +109,11 @@ export function LeadText({
       live = false;
       if (autosave.current) clearTimeout(autosave.current);
     };
-  }, [clientId, inquiryId]);
+  }, [clientId, inquiryId, readOnly]);
 
   // Background draft: a quiet save a moment after typing stops. Never sends.
   function edit(body: string) {
+    if (readOnly) return;
     latest.current = { ...latest.current, body, error: "" };
     setComposer(latest.current);
     if (autosave.current) clearTimeout(autosave.current);
@@ -125,6 +128,7 @@ export function LeadText({
   }
 
   async function send() {
+    if (readOnly) return;
     const c = latest.current;
     if (inFlight.current || !canPress(c, { canSend: !!data?.can_send, sending })) return;
     inFlight.current = true;
@@ -245,12 +249,14 @@ export function LeadText({
   );
 }
 export function WorkspacePhone({
+  readOnly = false,
   hideIdle = false,
   clientId,
   inquiryId,
   leadName,
   leadPhone,
 }: {
+  readOnly?: boolean;
   clientId: string;
   inquiryId?: string;
   leadName?: string;
@@ -309,6 +315,7 @@ export function WorkspacePhone({
     });
   }
   async function connect() {
+    if (readOnly) return;
     setBusy(true);
     setError("");
     try {
@@ -362,6 +369,7 @@ export function WorkspacePhone({
     }
   }
   async function dial() {
+    if (readOnly) return;
     if (!device.current || !inquiryId || call.current) return;
     setBusy(true);
     setError("");
@@ -466,9 +474,11 @@ export function WorkspacePhone({
 }
 
 export function LeadCalls({
+  readOnly = false,
   clientId,
   inquiryId,
 }: {
+  readOnly?: boolean;
   clientId: string;
   inquiryId: string;
 }) {
@@ -508,8 +518,9 @@ export function LeadCalls({
     return () => {
       live = false;
     };
-  }, [clientId, inquiryId]);
+  }, [clientId, inquiryId, readOnly]);
   async function refresh() {
+    if (readOnly) return;
     if (refreshPending.current || callbackPending.current) return;
     refreshPending.current = true;
     setRefreshing(true);
@@ -534,6 +545,7 @@ export function LeadCalls({
     }
   }
   async function callBack(source: string) {
+    if (readOnly) return;
     if (callbackPending.current || refreshPending.current) return;
     callbackPending.current = true;
     setCallbackStarting(source);
@@ -623,7 +635,7 @@ export function LeadCalls({
             <span className="mt-1 block text-slate-500">
               {new Date(c.created_at).toLocaleString()}
             </span>
-            {c.recordings?.map(r=><CallRecording key={r.id} recording={r} clientId={clientId} inquiryId={inquiryId}/>)}
+            {readOnly && c.recordings?.length ? <span className="mt-1 block">Recording · Playback disabled in preview</span> : c.recordings?.map(r=><CallRecording key={r.id} recording={r} clientId={clientId} inquiryId={inquiryId}/>)}
           </li>
         ))}
       </ul>

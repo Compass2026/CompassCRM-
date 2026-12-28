@@ -48,7 +48,7 @@ export function FollowupQueue({rows,now,onOpen,leadLink}:{
   </section>;
 }
 
-export function FollowupEditor({lead,now}:{lead:InquiryRow;now:number}) {
+export function FollowupEditor({readOnly=false,lead,now}:{readOnly?:boolean;lead:InquiryRow;now:number}) {
   const f = lead.connect_followup;
   const active = f && f.action !== "completed";
   const closed = lead.status === "closed";
@@ -60,7 +60,7 @@ export function FollowupEditor({lead,now}:{lead:InquiryRow;now:number}) {
     {active && <p className="mt-1 break-words text-sm"><strong>{dueLabel(f.due,today)}</strong> · {f.task}</p>}
     {closed && <p className="mt-1 text-sm">Reminders pause while this lead is closed. Reopen it to schedule a follow-up.</p>}
     {!active && f && <p className="mt-1 text-sm text-green-800" role="status">Follow-up completed.</p>}
-    <form action={action} className="mt-2 space-y-3">
+    <form action={readOnly ? undefined : action} onSubmit={readOnly ? event => event.preventDefault() : undefined} className="mt-2 space-y-3">
       {!closed && <>
         <label className="block text-xs font-medium">Next step
           <input className={input} name="task" required maxLength={160} placeholder="Call about the estimate" defaultValue={active ? f.task : ""} />
@@ -82,7 +82,7 @@ export function FollowupEditor({lead,now}:{lead:InquiryRow;now:number}) {
   </section>;
 }
 
-export function LeadHistory({lead,notes,events}: {lead:InquiryRow;notes:NoteRow[];events:EventRow[]}) {
+export function LeadHistory({lead,notes,events}: {readOnly?:boolean;lead:InquiryRow;notes:NoteRow[];events:EventRow[]}) {
   const channels = useChannelHistory();
   const items = leadHistory({...lead,connect_activity:[
     ...(lead.connect_activity ?? []), ...(channels.calls ?? []), ...(channels.mail ?? []), ...(channels.texts ?? []),

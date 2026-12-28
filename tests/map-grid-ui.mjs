@@ -38,6 +38,7 @@ const upstream=http.createServer(async(req,res)=>{
  if(url.pathname==='/auth/v1/user')return reply(user);
  if(url.pathname==='/rest/v1/team_members')return reply([{id:teamId}]);
  if(url.pathname==='/rest/v1/rpc/is_team')return reply(true);
+ if(req.method==='GET'&&url.pathname==='/rest/v1/team_connect_crm_lite'&&url.searchParams.get('select')==='client_id'&&url.searchParams.get('client_id')==='eq.'+clientId)return reply([]);
  if(url.pathname==='/rest/v1/clients')return reply({id:clientId,name:'Fictional grid client',status:'active',website_url:'https://example.test'});
  if(url.pathname==='/rest/v1/map_grid_profiles'){const id=url.searchParams.get('id');return reply(url.searchParams.get('client_id')==='eq.'+clientId?[profile,profile2].filter(p=>!id||'eq.'+p.id===id):[]);}
  if(url.pathname==='/rest/v1/map_grid_runs')return reply(runs.filter(r=>[...url.searchParams].every(([k,v])=>!v.startsWith('eq.')||'eq.'+r[k]===v)));

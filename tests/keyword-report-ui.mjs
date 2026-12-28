@@ -74,6 +74,7 @@ const upstream=http.createServer(async(req,res)=>{
  if(url.pathname==='/auth/v1/user')return reply(user(teamId));
  if(t==='rpc/is_team')return reply(true);
  if(t==='team_members')return reply([{id:teamId}]);
+ if(req.method==='GET'&&url.pathname==='/rest/v1/team_connect_crm_lite'&&url.searchParams.get('select')==='client_id'&&[clientId,brandClientId].includes(eq('client_id')))return reply([]);
  if(t==='clients'){const c=brand?{...data.client,id:brandClientId,name:'Fictional Brand Group'}:data.client;return one?reply(c):reply([c]);}
  if(t==='client_brand_workspaces')return reply(brand?[1,2,3].map(i=>({id:`brand-${i}`,client_id:brandClientId,name:`Brand ${i}`,website_url:`https://brand-${i}.example.test`,gsc_property:null,ga4_property:null})):data.client_brand_workspaces);
  if(t==='rank_snapshots'){const ids=inList('keyword_id');return reply(data.snapshots.filter(s=>ids.includes(s.keyword_id)));}

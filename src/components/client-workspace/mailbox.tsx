@@ -119,12 +119,14 @@ type Snapshot = {
   send_status?: string;
 };
 export function MailboxThread({
+  readOnly = false,
   clientId,
   inquiryId,
   connected,
   recipient,
 }: {
   clientId: string;
+  readOnly?: boolean;
   inquiryId: string;
   connected: boolean;
   recipient: string | null;
@@ -140,7 +142,7 @@ export function MailboxThread({
       .then((s) => {
         if (active) {
           setData(s);
-          setBody(s.draft?.body || "");
+          setBody(readOnly ? "" : s.draft?.body || "");
         }
       })
       .catch((e) => {
@@ -149,7 +151,7 @@ export function MailboxThread({
     return () => {
       active = false;
     };
-  }, [clientId, inquiryId]);
+  }, [clientId, inquiryId, readOnly]);
   const publishHistory = useChannelPublisher();
   useEffect(() => {
     if (data && publishHistory) publishHistory({mail:data.messages});
@@ -157,6 +159,7 @@ export function MailboxThread({
   const dirty = body !== (data?.draft?.body || ""),
     uncertain = data?.messages.some((m) => m.status === "unknown");
   async function act(mode: string) {
+    if (readOnly) return;
     setBusy(mode);
     setError("");
     setNotice("");

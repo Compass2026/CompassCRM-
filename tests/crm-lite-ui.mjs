@@ -423,6 +423,47 @@ try {
       select id,client_id from portal_users where auth_user_id='${PORTAL_A.id}';
     insert into content_posts(client_id,title,owner,url,status,origin,published_at) values
       ('${CLIENT_A}','Published safety guide','TOM','https://a.example.test/guide','published','compass','2025-01-01')`);
+  const previewWrites = [];
+  const watchPreview = request => {
+    if (request.method() !== "POST") return;
+    if (/\/api\/client-(phone|mailbox)$/.test(request.url())) {
+      const mode = request.postDataJSON().mode;
+      if (!["status","voice_status","load"].includes(mode)) previewWrites.push(mode);
+    } else if (request.headers()["next-action"]) previewWrites.push("server action");
+  };
+  await team.goto(root, { waitUntil:"networkidle" });
+  team.on("request", watchPreview);
+  await team.getByRole("link",{name:"View as client",exact:true}).click();
+  await team.waitForURL(`${base}/workspace-preview/${CLIENT_A}`);
+  const previewNav = team.getByRole("navigation",{name:"Compass Connect"});
+  await team.getByText("Read-only preview",{exact:true}).waitFor();
+  assert.deepEqual(await previewNav.getByRole("button").allTextContents(),["Dashboard","Leads3","Pipeline","Marketing"]);
+  await team.getByRole("region",{name:"Monthly performance"}).waitFor();
+  await previewNav.getByText("Pipeline").click();
+  await team.getByRole("region",{name:"Lead pipeline"}).waitFor();
+  await previewNav.getByText("Marketing").click();
+  await team.getByRole("region",{name:"Website performance"}).getByText("a.example.test",{exact:true}).waitFor();
+  await team.getByRole("link",{name:/Published safety guide/}).waitFor();
+  await team.setViewportSize({width:390,height:844});
+  await previewNav.getByText("Leads",{exact:false}).click();
+  await team.locator(`a[href="/workspace-preview/${CLIENT_A}?lead=${first.inquiry_id}"]`).first().click();
+  await team.getByRole("heading",{name:"Inbox",exact:true}).waitFor();
+  for (const name of ["Save source","Schedule follow-up"]) {
+    assert.ok(await team.getByRole("button",{name,exact:true}).isDisabled());
+  }
+  assert.ok(await team.getByLabel("Sales stage").isDisabled());
+  assert.equal(await team.locator('a[href^="mailto:"],a[href^="tel:"],textarea:enabled').count(),0);
+  await team.getByRole("button",{name:"Text message",exact:true}).click();
+  await team.waitForLoadState("networkidle");
+  assert.equal(await team.locator("textarea:enabled").count(),0);
+  assert.equal(await team.getByRole("button",{name:"Add note"}).count(),0);
+  assert.equal(await team.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+  assert.deepEqual(previewWrites,[]);
+  team.off("request",watchPreview);
+  await team.getByRole("link",{name:/Back to CRM/}).click();
+  await team.waitForURL(`${base}/clients/${CLIENT_A}`);
+  ok("Admin preview: live Connect navigation and read-only lead controls, no messaging or writes");
+
   for (const width of [390,1280]) {
     await portal.setViewportSize({width,height:844});
     await portal.goto(`${base}/portal/inquiries`, { waitUntil:"networkidle" });
