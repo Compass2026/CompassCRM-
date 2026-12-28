@@ -8,7 +8,11 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 // inquiries while its portal access is on. Same shape for both screens.
 export type Scope = { kind: "team"; clientId: string } | { kind: "portal" };
 
+import type { Activity, Followup } from "./connect-followups";
+
 export type InquiryRow = {
+  connect_followup?: Followup | null;
+  connect_activity?: Activity[] | null;
   id: string;
   client_id: string;
   name: string;
@@ -64,10 +68,36 @@ export async function loadInquiries(supabase: Supabase, scope: Scope, opts: { q?
   return { rows: normalize(data as unknown[] | null), counts: tally, error: error?.message ?? null };
 }
 
-export async function loadInquiry(supabase: Supabase, scope: Scope, inquiryId: string) {
+// Fetch the full pilot list in stable pages. Only the selected lead requests
+// activity. Stop at the initial count, and flag interrupted/inconsistent reads.
+export async function loadConnectInquiries(supabase: Supabase) {
+  const rows = new Map<string, InquiryRow>();
+  let total: number | null = null;
+  let failed = false;
+  for (let start = 0; total === null || start < total; start += 200) {
+    const result = await supabase.from("portal_inquiries")
+      .select(`${COLUMNS}, connect_followup` as const, start === 0 ? { count:"exact" } : {})
+      .order("received_at",{ascending:false}).order("id",{ascending:false}).range(start,start+199);
+    if (result.error || !result.data || (start === 0 && result.count == null)) {
+      failed = true;
+      break;
+    }
+    total ??= result.count ?? 0;
+    for (const row of normalize(result.data)) rows.set(row.id,row);
+    if (result.data.length < 200) break;
+  }
+  const counts = {all:total ?? 0,new:0,contacted:0,closed:0};
+  for (const row of rows.values()) counts[row.status]++;
+  return {rows:[...rows.values()], counts,
+    error:failed || rows.size !== total ? "Incomplete inquiry list" : null};
+}
+
+export async function loadInquiry(supabase: Supabase, scope: Scope, inquiryId: string, connect = false) {
   const one = scope.kind === "team"
     ? supabase.from("inquiries").select(COLUMNS).eq("id", inquiryId).eq("client_id", scope.clientId).maybeSingle()
-    : supabase.from("portal_inquiries").select(COLUMNS).eq("id", inquiryId).maybeSingle();
+    : connect
+      ? supabase.from("portal_inquiries").select(`${COLUMNS}, connect_followup, connect_activity` as const).eq("id", inquiryId).maybeSingle()
+      : supabase.from("portal_inquiries").select(COLUMNS).eq("id", inquiryId).maybeSingle();
   const notes = scope.kind === "team"
     ? supabase.from("inquiry_notes").select("id, body, author_kind, author_name, created_at").eq("inquiry_id", inquiryId).order("created_at")
     : supabase.from("portal_inquiry_notes").select("id, body, author_kind, author_name, created_at").eq("inquiry_id", inquiryId).order("created_at");

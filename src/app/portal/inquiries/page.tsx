@@ -1,7 +1,7 @@
 import { hasPortalReportingAccess } from "@/lib/portal-access";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { loadInquiries, loadInquiry } from "@/lib/inquiries-data";
+import { loadInquiries, loadInquiry, loadConnectInquiries } from "@/lib/inquiries-data";
 import { connectArticles } from "@/lib/compass-connect";
 import { ClientWorkspace } from "@/components/client-workspace/workspace";
 import { InquiryList } from "@/components/inquiries/inquiry-views";
@@ -21,7 +21,8 @@ export default async function PortalInquiriesPage({
   ]);
   if (!on?.client_id || !client) notFound();
   const enhanced = !(await hasPortalReportingAccess(supabase)) || ("workspace_enabled" in on && on.workspace_enabled === true);
-  const list = await loadInquiries(
+  const articles = connectArticles(on.connect_articles);
+  const list = enhanced && articles ? await loadConnectInquiries(supabase) : await loadInquiries(
     supabase,
     { kind: "portal" },
     enhanced ? {} : { q, status },
@@ -45,9 +46,9 @@ export default async function PortalInquiriesPage({
         />
       </div>
     );
-  const selectedId = lead || list.rows[0]?.id;
+  const selectedId = lead || (articles ? undefined : list.rows[0]?.id);
   const detail = selectedId
-    ? await loadInquiry(supabase, { kind: "portal" }, selectedId)
+    ? await loadInquiry(supabase, { kind: "portal" }, selectedId, !!articles)
     : null;
   if (lead && !detail?.inquiry) notFound();
   // eslint-disable-next-line react-hooks/purity -- Request-time server snapshot.
@@ -64,7 +65,7 @@ export default async function PortalInquiriesPage({
       events={detail?.events ?? []}
       basePath="/portal/inquiries"
       openLead={!!lead}
-      articles={connectArticles("connect_articles" in on ? on.connect_articles : null)}
+      articles={articles}
       error={list.error}
     />
   );

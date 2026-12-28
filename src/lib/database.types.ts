@@ -12387,6 +12387,8 @@ export type Database = {
       }
       portal_crm_lite: {
         Row: {
+          workspace_enabled: boolean | null
+          connect_articles: Json | null
           client_id: string | null
           portal_enabled: boolean | null
         }
@@ -12451,6 +12453,8 @@ export type Database = {
       }
       portal_inquiries: {
         Row: {
+          connect_followup: Json | null
+          connect_activity: Json | null
           budget: string | null
           client_id: string | null
           email: string | null
@@ -13733,6 +13737,10 @@ export type Database = {
       crm_in_write: { Args: never; Returns: boolean }
       crm_ingest_inquiry: { Args: { p: Json }; Returns: Json }
       crm_inquiry_actor: { Args: { p_inquiry: string }; Returns: Json }
+      crm_connect_followup: {
+        Args: { p_inquiry: string; p_revision: number; p_action: string; p_due: string | null; p_task: string | null }
+        Returns: number
+      }
       crm_inquiry_add_note: {
         Args: { p_body: string; p_inquiry: string }
         Returns: Json
