@@ -1,0 +1,101 @@
+
+"use client";
+import { useActionState, useState } from "react";
+import { saveSalesProspect } from "@/app/compass-sales-actions";
+import { allowedStages, salesStageNames, type CompassSalesProspect } from "@/lib/compass-sales";
+import { Button } from "@/components/ui/button";
+
+function Field({label,name,value,type="text",required=false,maxLength,placeholder}: {
+  label:string; name:string; value?:string|number|null; type?:string; required?:boolean; maxLength?:number; placeholder?:string;
+}) {
+  const [draft,setDraft]=useState(String(value??""));
+  return <label className="block min-w-0 space-y-1.5 text-sm font-medium">
+    <span>{label}{required && <span className="text-orange-700"> *</span>}</span>
+    <input className="field min-h-11 w-full min-w-0" type={type} name={name} value={draft} onChange={e=>setDraft(e.target.value)} required={required}
+      maxLength={maxLength} placeholder={placeholder} />
+  </label>;
+}
+function Area({label,name,value,required=false,maxLength,placeholder}: {
+  label:string; name:string; value?:string|null; required?:boolean; maxLength:number; placeholder?:string;
+}) {
+  const [draft,setDraft]=useState(value??"");
+  return <label className="block min-w-0 space-y-1.5 text-sm font-medium">
+    <span>{label}{required && <span className="text-orange-700"> *</span>}</span>
+    <textarea className="field min-h-20 w-full resize-y" name={name} value={draft} onChange={e=>setDraft(e.target.value)} required={required} maxLength={maxLength} placeholder={placeholder}/>
+  </label>;
+}
+
+export function SalesProspectForm({prospect:p,today}:{prospect?:CompassSalesProspect;today:string}) {
+  const [state,action,pending] = useActionState(saveSalesProspect,{});
+  const [conflict,setConflict]=useState<string>(p?.conflict_status??"unchecked");
+  const [stage,setStage]=useState<string>(p?.stage??"discovered");
+  return <form action={action} className="space-y-5">
+    {p && <><input type="hidden" name="id" value={p.id}/><input type="hidden" name="revision" value={p.revision}/></>}
+    <section className="surface space-y-4 p-4 sm:p-5">
+      <div><h2 className="text-lg font-semibold text-navy-900">Business identity</h2>
+        <p className="text-xs text-muted-foreground">One prospect per independent business, not a new client record.</p></div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Business name" name="name" value={p?.name} required maxLength={200}/>
+        <Field label="Industry" name="industry" value={p?.industry} required maxLength={120}/>
+        <Field label="City / market" name="city" value={p?.city} required maxLength={120}/>
+        <Field label="State / region" name="state" value={p?.state} required maxLength={80}/>
+      </div>
+      <Field label="Official website (if verified)" type="url" name="website_url" value={p?.website_url} maxLength={2048} placeholder="https://"/>
+    </section>
+    <section className="surface space-y-4 p-4 sm:p-5">
+      <div><h2 className="text-lg font-semibold text-navy-900">Scout research &amp; fit</h2>
+        <p className="text-xs text-muted-foreground">Record what was actually found. Unknown details stay blank; no guessed revenue, contact or capacity.</p></div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Public discovery source" name="source_url" type="url" value={p?.source_url} required maxLength={2048} placeholder="https://"/>
+        <Field label="Research date" name="researched_on" type="date" value={p?.researched_on??today} required/>
+        <Field label="Supporting evidence URL (if different)" type="url" name="evidence_url" value={p?.evidence_url} maxLength={2048}/>
+        <Field label="Fit score / 100 (blank if unknown)" name="fit_score" value={p?.fit_score} maxLength={3}/>
+      </div>
+      <Area label="Verified opportunity / research notes" name="evidence_note" value={p?.evidence_note} required maxLength={3000} placeholder="What was checked, what the public evidence showed, and what remains unknown"/>
+      <Area label="Fit score reasoning" name="fit_note" value={p?.fit_note} maxLength={2000} placeholder="Fit /40 · opportunity /30 · maturity /20 · reachability /10"/>
+      <label className="block space-y-1.5 text-sm font-medium"><span>Conflict screening</span>
+        <select className="field min-h-11 w-full" name="conflict_status" value={conflict} onChange={e=>setConflict(e.target.value)}>
+          <option value="unchecked">Unchecked – not ready for outreach</option>
+          <option value="clear">Reviewed – clear</option>
+          <option value="blocked">Conflict / excluded</option>
+        </select>
+      </label>
+      <Area label="Conflict check basis" name="conflict_note" value={p?.conflict_note} maxLength={1000} placeholder="Existing Compass client/prospect exclusion and approved conflict check; no other-company private data"/>
+    </section>
+    <section className="surface space-y-4 p-4 sm:p-5">
+      <div><h2 className="text-lg font-semibold text-navy-900">Published business contact</h2>
+        <p className="text-xs text-muted-foreground">Public business/professional details only. This workspace never sends email, text messages, or calls.</p></div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Contact name (public)" name="contact_name" value={p?.contact_name} maxLength={120}/>
+        <Field label="Role (public)" name="contact_role" value={p?.contact_role} maxLength={120}/>
+        <Field label="Business email" type="email" name="business_email" value={p?.business_email} maxLength={254}/>
+        <Field label="Business phone" name="business_phone" value={p?.business_phone} maxLength={40}/>
+      </div>
+      <Field label="Public contact source (required if contact entered)" type="url" name="contact_source_url" value={p?.contact_source_url} maxLength={2048}/>
+    </section>
+    <section className="surface space-y-4 p-4 sm:p-5">
+      <div><h2 className="text-lg font-semibold text-navy-900">Pipeline &amp; next action</h2>
+        <p className="text-xs text-muted-foreground">Record factual progress and evidence. Approval is a record, not an automated send. Move one step at a time.</p></div>
+      {p && <label className="block space-y-1.5 text-sm font-medium">
+        <span>Stage</span>
+        <select name="stage" className="field min-h-11 w-full" value={stage} onChange={e=>setStage(e.target.value)}>
+          {allowedStages(p.stage).map(s=><option key={s} value={s}>{salesStageNames[s]}</option>)}
+        </select>
+      </label>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Next owner / specialist" name="next_owner" value={p?.next_owner??"Scout"} required maxLength={100}/>
+        <Field label="Next action date (if agreed)" name="due_on" value={p?.due_on} type="date"/>
+      </div>
+      <Area label="Next action (required while open)" name="next_action" value={p?.next_action} maxLength={1000} placeholder="Verify source, prepare audit, or follow up on an explicitly authorized conversation"/>
+      <Field label="Estimated deal value, USD (optional)" name="deal_value" value={p?.deal_value_cents===null || p?.deal_value_cents===undefined?"":(p.deal_value_cents/100).toFixed(2)} maxLength={12}/>
+      {p && (p.suppressed_at ? <div role="status" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+        Do not contact: {p.suppression_reason}. This suppression cannot be removed in this workflow.
+      </div> : <Area label="Do not contact / opt-out reason (optional; permanent hold)" name="suppression_reason" maxLength={1000} placeholder="Enter only a verified decline, opt-out or suppression reason; this closes the open record"/> )}
+      <Area label={p?"Change note / approval or activity evidence":"Intake note"} name="last_change_note" required maxLength={2000} placeholder={p?"What actually changed, when, and what source supports it":"Who researched this, what was verified and why Scout should consider it"}/>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="accent" type="submit" className="min-h-12 px-6 text-base font-bold" disabled={pending}>{pending?"Saving…":p?"Save update":"Add prospect"}</Button>
+        {state.error && <p role="alert" className="min-w-0 text-sm text-red-700">{state.error}</p>}
+      </div>
+    </section>
+  </form>;
+}
