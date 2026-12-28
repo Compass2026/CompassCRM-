@@ -18,7 +18,7 @@ export default async function CompassSalesPage({searchParams}:{
   const page=Math.max(1,Math.min(10000,Number.parseInt(filters.page??"1",10)||1));
   let query=db.from("compass_sales_prospects").select("id,name,industry,city,state,stage,fit_score,conflict_status,architect_status,next_owner,next_action,due_on,suppressed_at,deal_value_cents",{count:"exact"});
   if(stage)query=query.eq("stage",stage);
-  if(term)query=query.ilike("name","%"+term+"%");
+  if(term)query=query.ilike("search_text","%"+term+"%");
   const [result,stageCounts]=await Promise.all([
     query.order("updated_at",{ascending:false}).order("id").range((page-1)*pageSize,page*pageSize-1),
     Promise.all(salesStages.map(async s=>{
@@ -55,7 +55,7 @@ export default async function CompassSalesPage({searchParams}:{
       </nav>
       <form className="flex flex-wrap items-end gap-2" action="/sales">
         {stage&&<input type="hidden" name="stage" value={stage}/>}
-        <label className="min-w-0 flex-1 space-y-1 text-xs font-medium"><span>Business search</span><input className="field min-h-11 w-full" name="q" defaultValue={term} maxLength={100} placeholder="Search by business name"/></label>
+        <label className="min-w-0 flex-1 space-y-1 text-xs font-medium"><span>Search prospects</span><input className="field min-h-11 w-full" name="q" defaultValue={term} maxLength={100} placeholder="Business, website, industry or market"/></label>
         <button className="min-h-11 rounded-xl border border-slate-300 px-4 py-2.5 text-base font-semibold" type="submit">Search</button>
       </form>
     </section>

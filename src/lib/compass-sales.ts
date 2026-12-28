@@ -27,7 +27,7 @@ export type CompassSalesWrite = {
   last_change_note: string;
 };
 export type CompassSalesProspect = CompassSalesWrite & {
-  id: string; stage: CompassSalesStage; business_key: string; website_host: string | null;
+  id: string; stage: CompassSalesStage; business_key: string; website_host: string | null; search_text: string;
   suppression_reason: string | null; suppressed_at: string | null;
   created_by: string; updated_by: string; created_at: string; updated_at: string; revision: number;
 };

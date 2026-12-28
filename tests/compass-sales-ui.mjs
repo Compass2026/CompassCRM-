@@ -60,6 +60,7 @@ const gateway = http.createServer(async (req, res) => {
       body: ["GET", "HEAD"].includes(req.method) ? undefined : Buffer.concat(body),
     });
     const out = Buffer.from(await upstream.arrayBuffer());
+    if (url.pathname.includes("compass_sales") && upstream.status>=400) console.log("Sandbox sales API refusal",req.method,url.pathname,upstream.status,out.toString().slice(0,1000));
     const h = {};
     for (const k of ["content-type", "content-range", "preference-applied", "location"]) {
       const v = upstream.headers.get(k);
@@ -151,10 +152,14 @@ try {
   await page.getByRole("button",{name:"Save update"}).click();
   await page.getByRole("alert").filter({hasText:/Link the reviewed audit result/}).waitFor();
   assert.equal(sql("select revision from compass_sales_prospects where id='"+id+"'"),"2");
+  // Verify failed validation kept all controlled audit inputs, then enter the missing link.
+  assert.equal(await page.getByLabel("Architect audit status",{exact:true}).inputValue(),"ready_for_sales");
+  assert.equal(await page.getByLabel(/Architect audit summary/).inputValue(),"Synthetic footprint review and 90-day direction.");
   await page.getByLabel(/Internal audit result/).fill("https://executive.example.test/tasks/audit");
   await page.getByLabel(/Change note/).fill("Architect linked reviewed synthetic audit.");
   await page.getByRole("button",{name:"Save update"}).click();
-  await until(()=>sql("select architect_status || ':' || revision from compass_sales_prospects where id='"+id+"'")==="ready_for_sales:3","Architect audit persisted");
+  try { await until(()=>sql("select architect_status || ':' || revision from compass_sales_prospects where id='"+id+"'")==="ready_for_sales:3","Architect audit persisted"); }
+  catch(error) { console.error("Audit save refusal:",await page.getByRole("alert").allTextContents(),"Stored",sql("select architect_status,revision from compass_sales_prospects where id='"+id+"'")); throw error; }
   await page.reload({waitUntil:"networkidle"});
   assert.equal(await page.getByRole("link",{name:/Open internal audit result/}).getAttribute("href"),"https://executive.example.test/tasks/audit");
   assert.equal(sql("select event_kind from compass_sales_history where prospect_id='"+id+"' and revision=3"),"architect_audit");
@@ -175,6 +180,14 @@ try {
   await page.goto(base+"/sales?stage=lost",{waitUntil:"networkidle"});
   assert.ok(await page.getByRole("link",{name:/Example Valley HVAC/}).isVisible());
   if(SHOTS) await page.screenshot({path:SHOTS+"/sales-desktop.png",fullPage:true});
+  await page.getByLabel("Search prospects").fill("example-valley.test");
+  await page.getByRole("button",{name:"Search",exact:true}).click();
+  await page.waitForURL(/q=example-valley.test/);
+  assert.ok(await page.getByRole("link",{name:/Example Valley HVAC/}).isVisible());
+  await page.getByLabel("Search prospects").fill("HVAC");
+  await page.getByRole("button",{name:"Search",exact:true}).click();
+  await page.waitForURL(/q=HVAC/);
+  assert.ok(await page.getByRole("link",{name:/Example Valley HVAC/}).isVisible());
   await page.setViewportSize({width:390,height:844});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"sales list does not overflow on mobile");
   if(SHOTS) await page.screenshot({path:SHOTS+"/sales-mobile.png",fullPage:true});

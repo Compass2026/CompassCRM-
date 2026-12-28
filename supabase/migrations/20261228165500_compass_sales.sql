@@ -21,6 +21,7 @@ create table public.compass_sales_prospects (
   website_url text check (website_url ~ '^https?://[a-zA-Z0-9][a-zA-Z0-9.-]*([/?#][^[:space:]]*)?$' and length(website_url) <= 2048),
   business_key text generated always as (public.compass_sales_key(name) || '|' || public.compass_sales_key(city) || '|' || public.compass_sales_key(state)) stored,
   website_host text generated always as (public.compass_sales_host(website_url)) stored,
+  search_text text generated always as (lower(name || ' ' || industry || ' ' || city || ' ' || state || ' ' || coalesce(website_url,''))) stored,
   source_url text not null check (source_url ~ '^https?://[a-zA-Z0-9][a-zA-Z0-9.-]*([/?#][^[:space:]]*)?$' and length(source_url) <= 2048),
   evidence_note text not null check (char_length(btrim(evidence_note)) between 1 and 3000),
   evidence_url text check (evidence_url ~ '^https?://[a-zA-Z0-9][a-zA-Z0-9.-]*([/?#][^[:space:]]*)?$' and length(evidence_url) <= 2048),
