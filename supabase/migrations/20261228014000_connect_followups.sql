@@ -70,25 +70,6 @@ select i.id,i.client_id,i.name,i.email,i.phone,i.phone_e164,i.location,i.service
       select f.created_at as at, 'Follow-up ' || f.action as label,
         f.task || ' · ' || to_char(f.due_on,'Mon FMDD, YYYY') as detail
       from public.connect_followups f where f.client_id=i.client_id and f.inquiry_id=i.id
-      union all
-      select c.created_at, case when c.direction='inbound' then 'Incoming call' else 'Outgoing call' end,
-        c.status::text || case when c.duration is null then '' else ' · ' || c.duration || ' sec' end
-      from public.client_voice_calls c where c.client_id=i.client_id and c.inquiry_id=i.id and c.status <> 'prepared'
-      union all
-      select m.message_at,case when m.status='received' then 'Incoming email' else 'Outgoing email' end,
-        coalesce(m.delivery_status::text,m.status::text)
-      from public.client_email_threads t join public.client_email_messages m
-        on m.thread_id=t.id and m.client_id=t.client_id
-      where t.inquiry_id=i.id and t.client_id=i.client_id
-      union all
-      select m.created_at,case when m.direction='inbound' then 'Incoming text' else 'Outgoing text' end,
-        coalesce(m.provider_status::text,'Status unavailable') ||
-          case when m.inquiry_id is null then ' · Shared phone history' else '' end
-      from public.communication_messages m
-      where m.client_id=i.client_id and (m.inquiry_id=i.id or
-        (m.inquiry_id is null and m.created_at>=i.received_at and i.phone_e164 is not null
-          and ((m.direction='inbound' and m.from_e164=i.phone_e164)
-            or (m.direction='outbound' and m.to_e164=i.phone_e164))))
     ) h
   ),'[]'::jsonb) end as connect_activity
 from public.inquiries i

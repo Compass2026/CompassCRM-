@@ -66,6 +66,7 @@ const unexpected = [];
 // reaches Twilio: the composer's own requests are recorded and answered.
 const phone = { armed: false, replies: [], sends: [], autosaves: 0, messages: [] };
 let intake, crm;
+let activityLead;
 const gateway = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   const bearer = (req.headers.authorization ?? "").replace(/^Bearer /, "");
@@ -97,7 +98,18 @@ const gateway = http.createServer(async (req, res) => {
   }
   if (["/functions/v1/client-mailbox", "/functions/v1/client-phone"].includes(url.pathname)) {
     const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-    if (!["status", "load"].includes(body.mode)) unexpected.push(`communication mutation: ${body.mode}`);
+    if (body.mode === "load" && activityLead && body.inquiry_id === activityLead) {
+      const when = new Date().toISOString();
+      res.writeHead(200, { "content-type":"application/json" });
+      return res.end(JSON.stringify(url.pathname.endsWith("client-phone") ? {
+        messages:[{ id:"sms",direction:"inbound",body:"Private SMS",provider_status:"received",created_at:when }],
+        calls:[{ id:"call",direction:"inbound",status:"completed",duration:35,created_at:when,from_number:"+16185550142",to_number:"+18885550123" }],
+        draft:null, can_send:false, voice_ready:false, number:null,
+      } : {
+        draft:null,messages:[{id:"mail",sender:"jordan@example.test",status:"received",message_at:when,body:"Private email"}],
+      }));
+    }
+    if (!["status", "load", "voice_status"].includes(body.mode)) unexpected.push(`communication mutation: ${body.mode}`);
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify({ email: "leads@example.test", connected: false, draft: null, messages: [], calls: [], number: null, can_send: false, voice_ready: false, reason: "outbound_disabled" }));
   }
@@ -436,10 +448,14 @@ try {
   ok("Connect pilot: dashboard, leads, pipeline, published links and lead inbox on mobile and desktop");
   // Exercise the pilot server action, actual persisted data and mobile reminders.
   await portal.setViewportSize({width:390,height:844});
-  await portal.goto(`${base}/portal/inquiries?lead=${first.inquiry_id}`,{waitUntil:"networkidle"});
+  activityLead=first.inquiry_id;
+  await portal.goto(`http://localhost:${port}/portal/inquiries?lead=${first.inquiry_id}`,{waitUntil:"networkidle"});
   const follow=portal.getByRole("region",{name:"Lead follow-up",exact:true});
   const activity=portal.getByRole("region",{name:"Lead activity"});
   const pilotNav=portal.getByRole("navigation",{name:"Compass Connect"});
+  for (const label of ["Incoming call","Incoming text","Incoming email"])
+    await activity.getByText(label,{exact:true}).waitFor({timeout:15000});
+  assert.doesNotMatch(await activity.innerText(),/Private SMS|Private email/);
   await follow.getByLabel("Next step").fill("Confirm training dates");
   await follow.getByLabel("Due date (Central)").fill("2024-06-20");
   await follow.getByRole("button",{name:"Schedule follow-up"}).click();

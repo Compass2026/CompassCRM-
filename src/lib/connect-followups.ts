@@ -62,3 +62,26 @@ export function pageOf<T>(all:T[], requested:number) {
   const page = Math.min(Math.max(requested,1), last);
   return { page, last, items:all.slice((page-1)*PAGE_SIZE,page*PAGE_SIZE) };
 }
+
+export type TextItem = { direction:string; created_at:string; provider_status:string };
+export type CallItem = { direction:string; created_at:string; status:string; duration:number|null };
+export type EmailItem = { status:string; delivery_status?:string|null; message_at:string };
+
+export function textEvents(messages:TextItem[], since:string): Activity[] {
+  return messages.filter(m => Date.parse(m.created_at)>=Date.parse(since)).map(m => ({
+    at:m.created_at, label:m.direction==="inbound"?"Incoming text":"Outgoing text",
+    detail:(m.provider_status || "Status unavailable") + " · Shared phone history",
+  }));
+}
+export function callEvents(calls:CallItem[]): Activity[] {
+  return calls.filter(c => c.status !== "prepared").map(c => ({
+    at:c.created_at, label:c.direction==="inbound"?"Incoming call":"Outgoing call",
+    detail:c.status + (c.duration == null ? "" : " · " + c.duration + " sec"),
+  }));
+}
+export function mailEvents(messages:EmailItem[]): Activity[] {
+  return messages.map(m => ({
+    at:m.message_at, label:m.status==="received"?"Incoming email":"Outgoing email",
+    detail:m.delivery_status ?? m.status,
+  }));
+}

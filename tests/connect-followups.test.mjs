@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
-import { centralDay, dueLabel, pageOf, reminders, repeatIds, leadHistory } from "../src/lib/connect-followups.ts";
+import { textEvents, mailEvents, callEvents, centralDay, dueLabel, pageOf, reminders, repeatIds, leadHistory } from "../src/lib/connect-followups.ts";
 
 test("Central calendar dates, overdue ordering and paused reminders",()=>{
   assert.equal(centralDay(Date.parse("2026-12-28T05:59:00Z")),"2026-12-27");
@@ -47,18 +47,10 @@ test("Follow-up revisions, scoped activity and revoked access",async()=>{
       create table inquiries(id uuid,client_id uuid, name text,email text,phone text,phone_e164 text,location text,
         service_type text,budget text,message text,page_url text,submitted_at timestamptz,
         received_at timestamptz default '2025-01-01',status text default 'new',status_changed_at timestamptz,unique(id,client_id));
-      create table client_voice_calls(client_id uuid,inquiry_id uuid,direction text,status text,duration integer,created_at timestamptz default now());
-      create table client_email_threads(id uuid,client_id uuid,inquiry_id uuid);
-      create table client_email_messages(thread_id uuid,client_id uuid,status text,delivery_status text,message_at timestamptz default now());
-      create table communication_messages(client_id uuid,inquiry_id uuid,direction text,provider_status text,from_e164 text,to_e164 text,created_at timestamptz default now());
       insert into portal_users values ('${ua}','${a}','${ua}',true,'leads_only'), ('${ub}','${b}','${ub}',true,'leads_only');
       insert into crm_lite_settings values ('${a}',true,true,true),('${b}',true,true,true);
       insert into connect_pilot_access values ('${ua}','${a}');
       insert into inquiries(id,client_id,phone_e164) values ('${i}','${a}','+13145550100'),('${other}','${b}','+13145550100');
-      insert into client_voice_calls values ('${a}','${i}','inbound','completed',24),('${a}','${i}','outbound','prepared',null);
-      insert into client_email_threads values ('${i}','${a}','${i}');
-      insert into client_email_messages values ('${i}','${a}','accepted','delivered'),('${i}','${b}','received','wrong');
-      insert into communication_messages values ('${a}',null,'inbound','received','+13145550100',null), ('${b}',null,'inbound','wrong','+13145550100',null);
     `);
     await db.exec(await readFile(new URL("../supabase/migrations/20261228014000_connect_followups.sql",import.meta.url),"utf8"));
     const save=(id,version,action,date="2027-01-01")=>db.query("select crm_connect_followup($1,$2,$3,$4,'Call')",[id,version,action,date]);
@@ -74,9 +66,9 @@ test("Follow-up revisions, scoped activity and revoked access",async()=>{
     await save(i,2,"completed",null);
     const {f,history}=await read();
     assert.equal(f.action,"completed");assert.equal(f.revision,3);
-    assert.equal(history.length,6);
-    assert.deepEqual(history.map(h=>h.label).sort(),["Follow-up completed","Follow-up rescheduled","Follow-up scheduled","Incoming call","Incoming text","Outgoing email"]);
-    assert.ok(!JSON.stringify(history).includes("wrong"));
+    assert.equal(history.length,3);
+    assert.deepEqual(history.map(h=>h.label).sort(),["Follow-up completed","Follow-up rescheduled","Follow-up scheduled"]);
+    assert.ok(!JSON.stringify(history).includes("actor_id"));
     await save(i,3,"scheduled");
     await db.exec(`set sandbox.actor='${ub}'`);
     assert.equal((await read()).history,null);
@@ -85,4 +77,17 @@ test("Follow-up revisions, scoped activity and revoked access",async()=>{
     assert.equal((await read()).f,null);
     await assert.rejects(save(i,4,"completed"),/followup_unavailable/);
   } finally {await db.close();}
+});
+
+test("timeline uses authenticated channel metadata, skips drafts, prepared calls and earlier shared texts",()=>{
+  const row={direction:"inbound",body:"never copy this",created_at:"2026-10-01",provider_status:"received",duration:17,status:"completed"};
+  const events=[
+    ...textEvents([row,{...row,created_at:"2025-10-01"}],"2026-09-30"),
+    ...callEvents([row,{...row,status:"prepared"}]),
+    ...mailEvents([{...row,message_at:"2026-10-02",status:"accepted",delivery_status:"delivered"}]),
+  ];
+  assert.deepEqual(events.map(e=>e.label),["Incoming text","Incoming call","Outgoing email"]);
+  assert.match(events[0].detail,/Shared phone history/);
+  assert.equal(events[2].detail,"delivered");
+  assert.ok(!JSON.stringify(events).includes(row.body));
 });

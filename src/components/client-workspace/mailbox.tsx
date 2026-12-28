@@ -1,4 +1,5 @@
 "use client";
+import { useChannelPublisher } from "./channel-history";
 import { useEffect, useState } from "react";
 
 const errors: Record<string, string> = {
@@ -149,6 +150,10 @@ export function MailboxThread({
       active = false;
     };
   }, [clientId, inquiryId]);
+  const publishHistory = useChannelPublisher();
+  useEffect(() => {
+    if (data && publishHistory) publishHistory({mail:data.messages});
+  },[data,publishHistory]);
   const dirty = body !== (data?.draft?.body || ""),
     uncertain = data?.messages.some((m) => m.status === "unknown");
   async function act(mode: string) {

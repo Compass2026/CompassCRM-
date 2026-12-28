@@ -34,6 +34,7 @@ import { LeadText, WorkspacePhone, LeadCalls } from "./phone";
 import { monthKey, monthLabel, monthRows, type Article } from "@/lib/compass-connect";
 import { ConnectDashboard, ConnectMarketing, ConnectNav, type ConnectTab } from "./connect";
 import { pageOf, repeatIds } from "@/lib/connect-followups";
+import { ChannelHistory } from "./channel-history";
 import { FollowupQueue, FollowupEditor, LeadHistory } from "./followups";
 import { LeadPipeline } from "./pipeline";
 
@@ -602,6 +603,7 @@ export function ClientWorkspace({
                 )}
               </div>
               {selected ? (
+                <ChannelHistory key={selected.id} since={connect ? selected.received_at : ""}>
                 <div className={cn("min-w-0 p-4 sm:p-5", connect && openLead && "max-xl:order-first")}>
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -757,6 +759,7 @@ export function ClientWorkspace({
                   </details>
                   {connect && <LeadHistory lead={selected} notes={notes} events={events} />}
                 </div>
+                </ChannelHistory>
               ) : (
                 <div className="grid min-h-64 place-items-center p-8 text-center text-sm text-slate-500">
                   <div>

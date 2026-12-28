@@ -1,4 +1,5 @@
 "use client";
+import { useChannelPublisher } from "./channel-history";
 import { useEffect, useRef, useState } from "react";
 import type { Device, Call } from "@twilio/voice-sdk";
 import { phoneReasons as reasons } from "@/lib/client-phone-messages";
@@ -66,6 +67,10 @@ export function LeadText({
     [composer, setComposer] = useState<Composer>(() => newComposer("", crypto.randomUUID())),
     [sending, setSending] = useState(false),
     [loadError, setLoadError] = useState("");
+  const publishHistory = useChannelPublisher();
+  useEffect(() => {
+    if (data && publishHistory) publishHistory({texts:data.messages});
+  },[data,publishHistory]);
   const latest = useRef(composer);
   useEffect(() => {
     latest.current = composer;
@@ -474,6 +479,10 @@ export function LeadCalls({
     [callbackConfig, setCallbackConfig] = useState<PhoneSnapshot | null>(null),
     [callbackStarting, setCallbackStarting] = useState<string | null>(null),
     [callbackNotice, setCallbackNotice] = useState("");
+  const publishHistory = useChannelPublisher();
+  useEffect(() => {
+    if (callbackConfig && publishHistory) publishHistory({calls:callbackConfig.calls,texts:callbackConfig.messages});
+  },[callbackConfig,publishHistory]);
   const historyScope = useRef({clientId, inquiryId});
   const refreshPending = useRef(false);
   const historyRequest = useRef(0);

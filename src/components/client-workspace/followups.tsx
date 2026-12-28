@@ -5,6 +5,7 @@ import { useActionState, useEffect, useState } from "react";
 import { saveConnectFollowup } from "@/app/inquiry-actions";
 import { centralDay, dueLabel, leadHistory, reminders } from "@/lib/connect-followups";
 import type { InquiryRow, NoteRow, EventRow } from "@/lib/inquiries-data";
+import { useChannelHistory } from "./channel-history";
 import { formatWhen } from "@/lib/inquiries";
 
 const card = "rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5";
@@ -82,9 +83,13 @@ export function FollowupEditor({lead,now}:{lead:InquiryRow;now:number}) {
 }
 
 export function LeadHistory({lead,notes,events}: {lead:InquiryRow;notes:NoteRow[];events:EventRow[]}) {
-  const items = leadHistory(lead,notes,events);
+  const channels = useChannelHistory();
+  const items = leadHistory({...lead,connect_activity:[
+    ...(lead.connect_activity ?? []), ...(channels.calls ?? []), ...(channels.mail ?? []), ...(channels.texts ?? []),
+  ]},notes,events);
   return <section className="mt-5" aria-label="Lead activity">
     <h3 className="font-semibold">Activity history</h3>
+    {(!channels.mail || !channels.calls) && <p className="mt-2 text-xs text-slate-600">Some activity is unavailable. Open the email or call controls to check the latest history.</p>}
     <ol className="ml-1.5 mt-3 border-l border-slate-200">
       {items.map((item,index)=><li key={index} className="relative pb-4 pl-4 text-sm">
         <span aria-hidden className="absolute top-1.5 -left-1 size-2 rounded-full bg-blue-600" />
