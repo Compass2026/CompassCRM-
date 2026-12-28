@@ -8,8 +8,8 @@ export type Site = {
   traffic:(Snapshot & {sessions:number;views:number})|null;
   search:(Snapshot & {clicks:number;impressions:number})|null;
 };
-type Post = {state:"published";at:string;url:string}|{state:"scheduled";at:string;url:null};
-export type Channel = {platform:"facebook"|"google_business";state:"missing"|"off"|"check"|"enabled";posts:Post[]};
+type Post = {format?:string;excerpt?:string} & ({state:"published";at:string;url:string}|{state:"scheduled";at:string;url:null});
+export type Channel = {name?:string;page?:string;synced?:string;platform:"facebook"|"google_business";state:"missing"|"off"|"check"|"enabled";posts:Post[]};
 export type Marketing = {sites:Site[];channels:Channel[]};
 function object(x:unknown): x is Record<string,unknown> {
   return !!x && typeof x==="object" && !Array.isArray(x);
@@ -56,18 +56,25 @@ export function marketingFeed(raw:unknown,now:number):Marketing|null {
     if(!object(c)||(c.platform!=="facebook"&&c.platform!=="google_business")||!Array.isArray(c.posts))continue;
     const state=c.state==="enabled"||c.state==="off"||c.state==="missing"?c.state:"check";
     const posts:Post[]=[];
+    const page=c.platform==="facebook"&&typeof c.page==="string"&&/^\d{5,25}$/.test(c.page)?c.page:null;
+    if(c.page!=null&&!page)continue;
+    const name=page&&typeof c.name==="string"?c.name.slice(0,90):null;
     const links=new Set<string>();
     for(const p of c.posts){
       if(!object(p)||!stamp(p.at))continue;
+      const format=page&&typeof p.format==="string"&&["Photo","Reel","Video","Post"].includes(p.format)?{format:p.format}:{};
       if(p.state==="scheduled"&&state==="enabled"&&Date.parse(p.at)>now)
-        posts.push({state:"scheduled",at:p.at,url:null});
+        posts.push({state:"scheduled",at:p.at,url:null,...format});
       if(p.state!=="published"||typeof p.url!=="string"||Date.parse(p.at)>now||links.has(p.url))continue;
       const pattern=c.platform==="facebook"?/^https:\/\/(www\.)?facebook\.com\/\d+_\d+$/:
         /^https:\/\/local\.google\.com\/place\?id=\d+&use=posts&lpsid=[a-zA-Z0-9_-]+$/;
       if(!pattern.test(p.url))continue;
-      links.add(p.url);posts.push({state:"published",at:p.at,url:p.url});
+      if(page&&!p.url.endsWith("/"+page+"_"+p.url.split("_").at(-1)))continue;
+      const excerpt=page&&typeof p.excerpt==="string"?{excerpt:p.excerpt.slice(0,180)}:{};
+      links.add(p.url);posts.push({state:"published",at:p.at,url:p.url,...format,...excerpt});
     }
-    channels.push({platform:c.platform,state,posts});
+        channels.push({platform:c.platform,state,posts,...(page&&name?{page,name}:{}),
+      ...(page&&stamp(c.synced)?{synced:c.synced}:{})});
   }
   return {sites,channels};
 }
