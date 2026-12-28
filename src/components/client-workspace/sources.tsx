@@ -61,7 +61,11 @@ export function SourceEditor({readOnly=false,lead,rows,leadLink}:Links & {readOn
 
 export function SourceReport({rows,received,booked,leadLink}:Links & {received:InquiryRow[];booked:InquiryRow[]}){
   const [by,setBy]=useState<"acquisition"|"intake">("acquisition");
-  const data=breakdown(rows,received,booked)[by];
+  const report=breakdown(rows,received,booked);
+  // The website breakdown is always visible above. Wait for attribution or
+  // a real booking before showing a separate revenue breakdown.
+  if (!booked.length && !report.acquisition.some(b=>b.label!==sources.unknown)) return null;
+  const data=report[by];
   const first=by==="acquisition";
   return <section aria-label="Revenue by source" className="mt-5 min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">

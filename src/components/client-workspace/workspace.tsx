@@ -1,6 +1,6 @@
 "use client";
 
-import { primaryLead } from "@/lib/connect-sources";
+import { primaryLead, route } from "@/lib/connect-sources";
 import { SourceEditor } from "./sources";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -38,7 +38,7 @@ import type { Marketing } from "@/lib/connect-marketing";
 import { ConnectDashboard, ConnectMarketing, ConnectNav, type ConnectTab } from "./connect";
 import { pageOf, repeatIds } from "@/lib/connect-followups";
 import { ChannelHistory } from "./channel-history";
-import { FollowupQueue, FollowupEditor, LeadHistory } from "./followups";
+import { FollowupEditor, LeadHistory } from "./followups";
 import { SalesEditor, SalesPipeline, SalesBadge } from "./sales";
 import { salesStage, stages, stageNames } from "@/lib/connect-sales";
 import { LeadPipeline } from "./pipeline";
@@ -89,6 +89,7 @@ export function ClientWorkspace({
   const connect = articles !== null;
   const jobs = useMemo(()=>rows.filter(primaryLead),[rows]);
   const [period, setPeriod] = useState(() => monthKey(now));
+  const [intake, setIntake] = useState("");
   const [filterMonth, setFilterMonth] = useState("");
   const [pageNumber, setPageNumber] = useState(1);
   const [repeatOnly, setRepeatOnly] = useState(false);
@@ -107,30 +108,33 @@ export function ClientWorkspace({
   const [recentOnly, setRecentOnly] = useState(false);
   const [channel, setChannel] = useState<"email" | "sms">("email");
   const summary = useMemo(() => workspaceSummary(rows, now), [rows, now]);
-  function browse(nextStatus: string, month = "") {
+  function browse(nextStatus: string, month = "", method = "", host = "") {
     resetList();
     setFilterMonth(month);
+    setIntake(method);
     setRecentOnly(false);
     setStatus(nextStatus);
-    setWebsite("");
+    setWebsite(host);
     setQuery("");
     setView("leads");
   }
   const matches = useMemo(
     () =>
-      filterWorkspace(filterMonth ? monthRows(jobs, filterMonth, now) : connect && status ? jobs : rows, query, connect ? "" : status, website).filter(row=>!connect||!status||salesStage(row)===status).filter(
+      filterWorkspace(filterMonth ? monthRows(jobs, filterMonth, now) : connect && status ? jobs : rows, query, connect ? "" : status, website)
+        .filter(row=>!intake || route(row)===intake)
+        .filter(row=>!connect||!status||salesStage(row)===status).filter(
         (row) =>
           !recentOnly ||
           (Date.parse(row.received_at) >= now - 7 * 86400000 &&
             Date.parse(row.received_at) <= now),
       ),
-    [rows, jobs, query, status, website, recentOnly, now, filterMonth, connect],
+    [rows, jobs, query, status, website, recentOnly, now, filterMonth, connect, intake],
   );
   const visible = connect && repeatOnly ? matches.filter(row => repeats.has(row.id)) : matches;
   const {page,last,items} = pageOf(visible,pageNumber);
   const limited = total != null && total > rows.length;
   const leadLink = (id: string) => `${basePath}?lead=${encodeURIComponent(id)}`;
-  const filtered = !!(repeatOnly || filterMonth || status || query || website);
+  const filtered = !!(intake || repeatOnly || filterMonth || status || query || website);
   const showDetail = openLead && (!filtered || visible.some(row => row.id === current?.id));
   const selected = !connect || showDetail ? current : null;
   const phone = selected && telHref(selected.phone_e164, selected.phone);
@@ -231,9 +235,14 @@ export function ClientWorkspace({
           className="min-w-0 flex-1 p-4 sm:p-7 xl:p-9"
         >
           {connect ? (
-            <header className="mb-5">
-              <p className={smallLabel}>{businessName}</p>
-              <h1 className="mt-2 text-2xl font-semibold capitalize tracking-tight sm:text-3xl">{view}</h1>
+            <header className="mb-5 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className={smallLabel}>{businessName}</p>
+                <h1 className="mt-2 text-2xl font-semibold capitalize tracking-tight sm:text-3xl">{view}</h1>
+              </div>
+              {view==="dashboard" && <p className="text-sm text-slate-600">
+                {new Date(now).toLocaleDateString("en-US",{dateStyle:"full",timeZone:"America/Chicago"})}
+              </p>}
             </header>
           ) : <header className="mb-7 flex flex-wrap items-start justify-between gap-4">
             <div>
@@ -299,11 +308,9 @@ export function ClientWorkspace({
           )}
 
           {connect && view === "dashboard" && !error && (
-            <>
-            <FollowupQueue rows={rows.filter(r=>r.connect_source?.kind!=="test")} now={now} leadLink={leadLink} onOpen={() => browse("")} />
             <ConnectDashboard rows={rows} now={now} total={total ?? rows.length} leadLink={leadLink}
-              browse={browse} month={period} setMonth={setPeriod} onOpen={() => browse("")} />
-            </>
+              browse={browse} month={period} setMonth={setPeriod} onOpen={() => browse("")}
+              openPipeline={() => setView("pipeline")} />
           )}
           {connect && view === "marketing" && <ConnectMarketing articles={articles} marketing={marketing} />}
           {connect && view === "pipeline" && !error && <SalesPipeline rows={jobs} leadLink={leadLink} browse={browse}/>}
@@ -519,6 +526,12 @@ export function ClientWorkspace({
                 className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs aria-pressed:bg-blue-100">
                 Repeat contacts ({repeats.size})
               </button>}
+              {intake && (
+                <button type="button" onClick={() => { setIntake(""); setPageNumber(1); }}
+                  className="min-h-10 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs text-blue-800">
+                  {intake} ×
+                </button>
+              )}
               {filterMonth && (
                 <button type="button" onClick={() => { setFilterMonth(""); setPageNumber(1); }}
                   className="min-h-10 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs text-blue-800">

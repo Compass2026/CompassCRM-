@@ -1,12 +1,13 @@
-import { primaryLead } from "@/lib/connect-sources";
+import { primaryLead, intakeSummary, route } from "@/lib/connect-sources";
 import { SourceReport } from "./sources";
 import { salesSummary, stageNames, salesStage, stages } from "@/lib/connect-sales";
 import { usd } from "@/lib/connect-sales";
 import type { Channel, Marketing, Snapshot } from "@/lib/connect-marketing";
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, ArrowUpRight, Compass, Globe2 } from "lucide-react";
-import { formatWhen } from "@/lib/inquiries";
+import { ArrowRight, ArrowUpRight, Compass, Globe2, Phone } from "lucide-react";
+import { inquiryWebsite } from "@/lib/client-workspace";
+import { FollowupQueue, useToday } from "./followups";
 import type { InquiryRow } from "@/lib/inquiries-data";
 import { monthKey, monthLabel, monthRows, reviewQueue, type Article } from "@/lib/compass-connect";
 
@@ -33,77 +34,133 @@ export function ConnectNav({ view, change, total }: {
   </header>;
 }
 
-export function ConnectDashboard({ rows, now, total, leadLink, browse, month, setMonth, onOpen }: {
+export function ConnectDashboard({ rows, now, total, leadLink, browse, month, setMonth, onOpen, openPipeline }: {
   rows: InquiryRow[]; now: number; total: number; leadLink: (id: string) => string;
-  onOpen: () => void;
-  browse: (status: string, month?: string) => void; month: string; setMonth: (key: string) => void;
+  onOpen: () => void; openPipeline: () => void;
+  browse: (status: string, month?: string, method?: string, host?: string) => void;
+  month: string; setMonth: (key: string) => void;
 }) {
+  const today = useToday(now);
+  const followups = {rows:rows.filter(r=>r.connect_source?.kind!=="test"), today, leadLink, onOpen};
   const jobs = rows.filter(primaryLead);
   const queue = reviewQueue(jobs);
+  const pending = jobs.filter(r => salesStage(r)==="new");
+  const current = monthKey(now);
+  const thisMonth = monthRows(pending,current,now).length;
+  const currentLabel = monthLabel(current).split(" ")[0];
   const received = monthRows(rows, month, now);
-  const stats=salesSummary(jobs,received.filter(primaryLead),month);
+  const leads = received.filter(primaryLead);
+  const intake = intakeSummary(leads,inquiryWebsite);
+  const stats = salesSummary(jobs,leads,month);
+  const closed = leads.filter(r=>salesStage(r)==="closed").length;
   const outcomes=rows.flatMap(r=>r.connect_sale?.outcome?[r.connect_sale.outcome.slice(0,7)]:[]);
-  const months = Array.from(new Set([monthKey(now), ...outcomes, ...rows.map(r => Date.parse(r.received_at))
+  const months = Array.from(new Set([current, ...outcomes, ...rows.map(r => Date.parse(r.received_at))
     .filter(t => t <= now).map(monthKey)])).sort().reverse();
-  const pending = jobs.filter(r => r.status === "new").length;
-  return <><div className="grid items-start gap-5 lg:grid-cols-[1.15fr_1fr]">
-    <section className={panel} aria-label="Needs attention">
-      <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
-        <h2 className="text-lg font-semibold">Needs attention</h2>
-        <span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-900">{pending} new</span>
-      </div>
-      <ul className="divide-y divide-slate-100">
-        {queue.map(row => <li key={row.id}>
-          <Link href={leadLink(row.id)} onClick={onOpen} className="flex items-center gap-3 px-5 py-4 hover:bg-slate-50">
-            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-blue-50 text-sm font-semibold text-blue-900" aria-hidden>{row.name.trim().slice(0,1).toUpperCase()}</span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{row.name}</p>
-              <p className="truncate text-sm text-slate-600">{row.service_type || row.message}</p>
-              <time dateTime={row.received_at} className="text-xs text-slate-500">{formatWhen(row.received_at)}</time>
-            </div><ArrowRight className="size-4 shrink-0 text-blue-800" aria-hidden />
-          </Link>
-        </li>)}
-      </ul>
-      {!pending && <p className="p-5 text-sm text-slate-600">No new inquiries need review.</p>}
-      <div className="flex flex-wrap justify-between gap-x-3 border-t border-slate-100 px-5 py-1">
-        {pending > queue.length && <button type="button" className={action} onClick={() => browse("new")}>Review all new</button>}
-        <button type="button" className={action} onClick={() => browse("")}>View all leads ({total}) <ArrowRight className="size-4" aria-hidden /></button>
-      </div>
-    </section>
-    <section className={panel + " p-5"} aria-label="Monthly performance">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Monthly performance</h2>
-        <select aria-label="Performance month" className="min-h-11 rounded-lg border border-slate-200 bg-white px-2 text-sm"
-          value={month} onChange={e => setMonth(e.target.value)}>
-          {months.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
-        </select>
-      </div>
-      <p className="mt-3 text-sm text-slate-600">Independent leads in {monthLabel(month)} by current status. Linked contacts and reviewed tests are excluded.</p>
-      <button type="button" onClick={() => browse("", month)} className="mt-5 flex w-full items-center justify-between rounded-xl bg-[#102641] p-5 text-left text-white hover:bg-slate-800">
-        <span><span className="block text-sm text-slate-200">Leads received</span><strong className="mt-1 block text-4xl">{received.filter(primaryLead).length}</strong></span>
-        <ArrowRight className="size-5 text-orange-300" aria-hidden />
-      </button>
-      <button type="button" className="flex min-h-12 w-full items-center justify-between gap-2 text-sm hover:text-blue-800" onClick={()=>browse("won",month)}>
-        <span>Won from these leads</span><strong>{stats.converted} · {stats.conversion}</strong>
-      </button>
-      <details className="border-t border-slate-100 text-sm">
-        <summary className="cursor-pointer py-3 font-semibold text-blue-800">View stages for these leads</summary>
-        {[...stages,"closed" as const].map(stage=><button key={stage} type="button" onClick={()=>browse(stage,month)}
-          className="flex min-h-11 w-full items-center justify-between gap-2 hover:text-blue-800">
-          {stageNames[stage]}<strong>{received.filter(r=>primaryLead(r)&&salesStage(r)===stage).length}</strong>
-        </button>)}
-      </details>
-      <div className="mt-2 rounded-xl bg-emerald-50 p-4 text-emerald-950">
-        <h3 className="text-sm font-semibold">Booked in {monthLabel(month)}</h3>
-        <p className="mt-1 break-words text-2xl font-semibold">{usd(stats.revenue)}</p>
-        <p className="mt-1 text-xs">{stats.booked.length} won · Agreed value by win date, including earlier inquiries.</p>
-        {!!stats.booked.length&&<details className="mt-2 text-sm"><summary className="cursor-pointer py-2 font-semibold">View booked work</summary>
-          {stats.booked.map(r=><Link key={r.id} href={leadLink(r.id)} onClick={onOpen} className="flex flex-wrap justify-between gap-2 py-2">
-            <span className="truncate">{r.name}</span><strong>{usd(r.connect_sale?.agreed??0)}</strong></Link>)}
+  const metrics = [
+    {label:"Inquiries", count:leads.length, method:""},
+    {label:"Website forms", count:intake.forms, method:"Website form"},
+    {label:"Calls", count:intake.calls, method:"Phone call"},
+    ...(intake.other ? [{label:"Other",count:intake.other,method:"Other"}] : []),
+  ];
+  return <>
+    <FollowupQueue {...followups}/>
+    <div className="grid gap-5 lg:grid-cols-[1.04fr_1fr]">
+      <section className={panel+" flex min-w-0 flex-col p-4 sm:p-6"} aria-label="Needs attention">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-semibold tracking-tight">Needs attention</h2>
+          <span className="rounded-full bg-orange-50 px-3 py-1.5 text-sm font-semibold text-orange-900">{pending.length} marked new</span>
+        </div>
+        <p className="mb-4 mt-3 text-sm text-slate-600">{pending.length
+          ? `${thisMonth} from ${currentLabel} · ${pending.length-thisMonth} from earlier months`
+          : "No new inquiries need review."}</p>
+        <ul className="divide-y divide-slate-100 border-t border-slate-100">
+          {queue.map(row => {
+            const method = route(row);
+            const call = method==="Phone call";
+            const Icon = call ? Phone : Globe2;
+            return <li key={row.id}>
+              <Link href={leadLink(row.id)} onClick={onOpen} className="flex items-center gap-3 py-4 hover:bg-slate-50">
+                <span className={"grid size-10 shrink-0 place-items-center rounded-xl "+(call?"bg-teal-50 text-teal-700":"bg-blue-50 text-blue-800")}>
+                  <Icon className="size-5" aria-hidden/>
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{row.name}</p>
+                  <p className="break-words text-sm text-slate-600">{call ? "Business line · Phone call" : method==="Website form"
+                    ? inquiryWebsite(row.page_url)+" · Website form" : "Other inquiry"}</p>
+                </div>
+                <time dateTime={row.received_at} className="shrink-0 text-xs text-slate-600">
+                  {new Date(row.received_at).toLocaleDateString("en-US",{month:"short",day:"numeric",year:monthKey(Date.parse(row.received_at)).slice(0,4)===current.slice(0,4)?undefined:"numeric",timeZone:"America/Chicago"})}
+                </time>
+                <ArrowRight className="size-4 shrink-0 text-blue-800" aria-hidden/>
+              </Link>
+            </li>;
+          })}
+        </ul>
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-slate-100 pt-4">
+          {pending.length>0 && <button type="button" className="inline-flex min-h-11 items-center gap-3 rounded-xl bg-blue-800 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-900" onClick={()=>browse("new")}>
+            Review all {pending.length} <ArrowRight aria-hidden className="size-4"/>
+          </button>}
+          <FollowupQueue {...followups} upcoming/>
+        </div>
+        <button type="button" className={action+" mt-1 self-start"} onClick={()=>browse("")}>View all leads ({total}) <ArrowRight className="size-4" aria-hidden/></button>
+      </section>
+      <section className={panel+" flex min-w-0 flex-col p-4 sm:p-6"} aria-label="Monthly performance">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-semibold tracking-tight">Monthly performance</h2>
+          <select aria-label="Performance month" className="min-h-11 max-w-full rounded-lg border border-slate-200 bg-white px-2 text-sm"
+            value={month} onChange={e => setMonth(e.target.value)}>
+            {months.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
+          </select>
+        </div>
+        <div className={"mt-4 grid divide-x divide-white/20 rounded-xl bg-[#102641] py-4 text-white "+(intake.other?"grid-cols-2 sm:grid-cols-4":"grid-cols-3")}>
+          {metrics.map(({label,count,method})=><button key={label} type="button" disabled={!count}
+            className="flex min-w-0 flex-col items-center justify-center gap-1 px-1 py-1 enabled:hover:bg-white/10"
+            onClick={()=>browse("",month,method)}>
+            <strong className={method?"text-2xl":"text-3xl"}>{count}</strong>
+            <span className="text-xs text-slate-200 sm:text-sm">{label}</span>
+          </button>)}
+        </div>
+        {received.length!==leads.length && <p className="mt-2 text-xs text-slate-600">Linked contacts and reviewed tests are excluded.</p>}
+        {intake.forms>0 && <div className="mt-5">
+          <h3 className="mb-1 text-xs font-bold uppercase tracking-wider text-slate-600">Forms by website</h3>
+          {intake.sites.map(([host,count])=><button key={host} type="button" onClick={()=>browse("",month,"Website form",host)}
+            className="grid min-h-11 w-full grid-cols-[1fr_1fr_2ch] items-center gap-3 text-left text-sm hover:text-blue-800">
+            <span className="min-w-0 break-all">{host}</span>
+            <span className="h-2.5 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+              <span className="block h-full rounded-full bg-blue-700" style={{width:(100*count/intake.sites[0][1])+"%"}}/>
+            </span>
+            <strong className="text-right">{count}</strong>
+          </button>)}
+        </div>}
+        <div className="mt-4 border-t border-slate-100 pt-4">
+          <h3 className="font-semibold">Bookings</h3>
+          {!stats.booked.length ? <p className="mt-2 text-sm text-slate-600">No wins recorded for {monthLabel(month)} yet.</p> :
+            <>
+              <p className="mt-1 break-words text-2xl font-semibold text-emerald-800">{usd(stats.revenue)}</p>
+              <p className="text-sm text-slate-600">{stats.booked.length} won in {monthLabel(month)}, including earlier inquiries.</p>
+              <details className="mt-2 text-sm"><summary className="cursor-pointer py-2 font-semibold text-blue-800">View booked work</summary>
+                {stats.booked.map(r=><Link key={r.id} href={leadLink(r.id)} onClick={onOpen} className="flex flex-wrap justify-between gap-2 py-2">
+                  <span className="truncate">{r.name}</span><strong>{usd(r.connect_sale?.agreed??0)}</strong></Link>)}
+              </details>
+            </>}
+          {closed>0 && <p className="mt-1 text-sm text-slate-600">{closed} {closed===1?"inquiry":"inquiries"} from {monthLabel(month)} closed without a sales outcome.</p>}
+        </div>
+        <div className="mt-auto flex flex-wrap justify-between gap-x-4 pt-2">
+          {closed>0 && <button type="button" className={action} onClick={()=>browse("closed",month)}>
+            Review {closed} closed {closed===1?"inquiry":"inquiries"} <ArrowRight className="size-4" aria-hidden/>
+          </button>}
+          <button type="button" className={action} onClick={openPipeline}>View pipeline <ArrowRight className="size-4" aria-hidden/></button>
+        </div>
+        {leads.length>0 && <details className="border-t border-slate-100 text-sm">
+          <summary className="cursor-pointer py-3 font-semibold text-blue-800">View stages for these leads</summary>
+          <p className="text-slate-600">Won from these leads · {stats.converted} ({stats.conversion})</p>
+          {[...stages,"closed" as const].map(stage=><button key={stage} type="button" onClick={()=>browse(stage,month)}
+            className="flex min-h-11 w-full items-center justify-between gap-2 hover:text-blue-800">
+            {stageNames[stage]}<strong>{leads.filter(r=>salesStage(r)===stage).length}</strong>
+          </button>)}
         </details>}
-      </div>
-    </section>
-  </div>
+      </section>
+    </div>
     <SourceReport rows={rows} received={received} booked={stats.booked} leadLink={leadLink}/>
   </>;
 }

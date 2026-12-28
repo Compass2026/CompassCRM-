@@ -15,6 +15,27 @@ export function primaryLead(r:InquiryRow){
 }
 export function route(r:InquiryRow){ return r.connect_source?.route??"Other"; }
 
+// The dashboard and its month filters count the same independent inquiries.
+// A linked follow-up contact stays in the full history of its primary job.
+export function intakeSummary(rows: InquiryRow[], website: (url:string|null)=>string) {
+  const sites = new Map<string,number>();
+  let forms=0, calls=0, other=0;
+  for (const row of rows) {
+    if (!primaryLead(row)) continue;
+    switch (route(row)) {
+      case "Website form": {
+        const host = website(row.page_url);
+        sites.set(host, (sites.get(host) ?? 0) + 1);
+        forms++;
+        break;
+      }
+      case "Phone call": calls++; break;
+      default: other++;
+    }
+  }
+  return {forms, calls, other, sites:[...sites].sort(([a,n],[b,m])=>m-n || a.localeCompare(b))};
+}
+
 // A form host identifies the destination, never the acquisition channel.
 // Keep only recognized hints. Never render arbitrary query parameters or click IDs.
 export function hints(r:InquiryRow){

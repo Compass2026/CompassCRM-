@@ -12,7 +12,7 @@ const card = "rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
 const input = "mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm";
 const linkStyle = "min-h-11 text-sm font-semibold text-blue-800 hover:underline";
 
-function useToday(now: number) {
+export function useToday(now: number) {
   const [today,setToday] = useState(() => centralDay(now));
   useEffect(() => {
     const timer = setInterval(() => setToday(centralDay(Date.now())),60000);
@@ -21,19 +21,16 @@ function useToday(now: number) {
   return today;
 }
 
-export function FollowupQueue({rows,now,onOpen,leadLink}:{
-  rows: InquiryRow[]; now:number; onOpen:()=>void; leadLink:(id:string)=>string;
+export function FollowupQueue({rows,today,onOpen,leadLink,upcoming=false}:{
+  rows: InquiryRow[]; today:string; onOpen:()=>void; leadLink:(id:string)=>string; upcoming?:boolean;
 }) {
-  const today = useToday(now);
   const [expanded,setExpanded] = useState(false);
-  const all = reminders(rows);
+  const active = reminders(rows);
+  const all = active.filter(r => (r.connect_followup.due > today) === upcoming);
+  if (!all.length) return upcoming && !active.length
+    ? <span className="text-sm text-slate-600">No follow-ups scheduled</span> : null;
   const late = all.filter(r => r.connect_followup.due < today).length;
-  return <section aria-label="Scheduled follow-ups" className={card+" mb-5"}>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-semibold">Follow-ups ({all.length})</h2>
-      {late > 0 && <span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-900">{late} overdue</span>}
-    </div>
-    {!all.length && <p className="mt-2 text-sm text-slate-600">Open a lead to schedule your next step.</p>}
+  const list = <>
     <ul className="mt-2 divide-y divide-slate-100">
       {(expanded ? all : all.slice(0,4)).map(({id,name,connect_followup:f}) => <li key={id}>
         <Link href={leadLink(id)} onClick={onOpen} className="flex flex-wrap items-center justify-between gap-2 py-3 hover:text-blue-800">
@@ -45,6 +42,17 @@ export function FollowupQueue({rows,now,onOpen,leadLink}:{
     {all.length > 4 && <button type="button" className={linkStyle} aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
       {expanded ? "Show fewer" : "View all follow-ups"}
     </button>}
+  </>;
+  if (upcoming) return <details className="min-w-0 text-sm">
+    <summary className="cursor-pointer py-3 font-medium text-blue-800">Upcoming follow-ups ({all.length})</summary>
+    {list}
+  </details>;
+  return <section aria-label="Scheduled follow-ups" className={card+" mb-5"}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-lg font-semibold">Follow-ups due ({all.length})</h2>
+      {late > 0 && <span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-900">{late} overdue</span>}
+    </div>
+    {list}
   </section>;
 }
 

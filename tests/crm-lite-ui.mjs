@@ -472,7 +472,19 @@ try {
     await nav.waitFor();
     assert.deepEqual(await nav.getByRole("button").allTextContents(),["Dashboard","Leads3","Pipeline","Marketing"]);
     await portal.getByRole("region",{name:"Monthly performance"}).waitFor();
+    const monthly = portal.getByRole("region",{name:"Monthly performance"});
+    await monthly.getByText("Forms by website",{exact:true}).waitFor();
+    assert.equal(await portal.getByRole("region",{name:"Scheduled follow-ups"}).count(),0);
+    assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await shot(portal,"connect-dashboard-"+width);
+    await monthly.getByRole("button",{name:/a[.]example[.]test/}).click();
+    await portal.getByLabel("Search leads").waitFor();
+    assert.equal(await portal.getByLabel("Filter by website").inputValue(),"a.example.test");
+    await portal.getByText("3 matching",{exact:true}).waitFor();
+    await nav.getByText("Dashboard").click();
+    await monthly.getByRole("button",{name:"View pipeline",exact:true}).click();
+    await portal.getByRole("region",{name:"Lead pipeline"}).waitFor();
+    await nav.getByText("Dashboard").click();
     await portal.getByRole("button",{name:/View all leads/}).click();
     await portal.getByLabel("Search leads").waitFor();
     await nav.getByText("Pipeline").click();
@@ -524,7 +536,8 @@ try {
   await portal.reload({waitUntil:"networkidle"});
   await follow.getByRole("button",{name:"Schedule follow-up"}).waitFor();
   await pilotNav.getByText("Dashboard").click();
-  await queue.getByText("Follow-ups (0)",{exact:true}).waitFor();
+  await portal.getByText("No follow-ups scheduled",{exact:true}).waitFor();
+  assert.equal(await queue.count(),0);
   ok("Connect persists scheduling, rescheduling, completion, activity and dashboard state");
 
   await portal.goto(`http://localhost:${port}/portal/inquiries?lead=${first.inquiry_id}`,{waitUntil:"networkidle"});
@@ -555,7 +568,8 @@ try {
   assert.equal(await stage.inputValue(),"won");
   assert.equal(await sales.getByLabel("Agreed amount ($)").inputValue(),"1250.50");
   await pilotNav.getByText("Dashboard").click();
-  await queue.getByText("Follow-ups (0)",{exact:true}).waitFor();
+  await portal.getByText("No follow-ups scheduled",{exact:true}).waitFor();
+  assert.equal(await queue.count(),0);
   const performance=portal.getByRole("region",{name:"Monthly performance"});
   const totalBooked=performance.getByRole("paragraph").filter({hasText:/^\$/});
   assert.equal(await totalBooked.innerText(),"$1,250.50");
@@ -578,7 +592,8 @@ try {
   await sales.getByLabel("Reason lost").fill("Rescheduled for next year");
   await saveSale("Lost");
   await pilotNav.getByText("Dashboard").click();
-  assert.equal(await totalBooked.innerText(),"$0.00");
+  await performance.getByText(/No wins recorded for/).waitFor();
+  assert.equal(await totalBooked.count(),0);
   ok("Connect sales persists estimates and wins, reconciles bookings, restores reminders on reopening and records a loss");
 
   // Add old rows only inside the disposable database, with no intake calls.
