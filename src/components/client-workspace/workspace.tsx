@@ -1,6 +1,6 @@
 "use client";
 
-import { primaryLead, route } from "@/lib/connect-sources";
+import { route } from "@/lib/connect-sources";
 import { useRouter, useSearchParams } from "next/navigation";
 import { LeadList, inStage } from "./lead-list";
 import { LeadRecord } from "./lead-record";
@@ -41,7 +41,8 @@ import { ConnectDashboard, ConnectMarketing, ConnectNav, type ConnectTab } from 
 import { PAGE_SIZE, repeatIds } from "@/lib/connect-followups";
 import { ChannelHistory } from "./channel-history";
 import { useToday } from "./followups";
-import { SalesPipeline } from "./sales";
+import { SalesPipeline } from "./sales-pipeline";
+import { pipelineModel } from "@/lib/connect-pipeline";
 
 import { LeadPipeline } from "./pipeline";
 
@@ -113,7 +114,15 @@ export function ClientWorkspace({
       window.removeEventListener("compass-call-ended",check);
     };
   },[connect,preview,router]);
-  const jobs = useMemo(()=>rows.filter(primaryLead),[rows]);
+  const pipeline = useMemo(()=>pipelineModel(connect ? rows : [], today),[connect,rows,today]);
+  const jobs = pipeline.jobs;
+  const [attention,setAttention]=useState(false);
+  const [pipelineList,setPipelineList]=useState(false);
+  function showPipeline(urgent:boolean) {
+    setAttention(urgent);
+    setPipelineList(urgent);
+    setView("pipeline");
+  }
   const [period, setPeriod] = useState(() => monthKey(now));
   const [intake, setIntake] = useState("");
   const [filterMonth, setFilterMonth] = useState("");
@@ -343,10 +352,12 @@ export function ClientWorkspace({
           {connect && view === "dashboard" && !error && (
             <ConnectDashboard rows={rows} now={now} total={total ?? rows.length} leadLink={leadLink}
               browse={browse} month={period} setMonth={setPeriod} onOpen={() => browse("")}
-              openPipeline={() => setView("pipeline")} />
+              pipeline={pipeline} openPipeline={showPipeline} />
           )}
           {connect && view === "marketing" && <ConnectMarketing articles={articles} marketing={marketing} />}
-          {connect && view === "pipeline" && !error && <SalesPipeline rows={jobs} leadLink={leadLink} browse={browse}/>}
+          {connect && view === "pipeline" && !error && <SalesPipeline
+            model={pipeline} leadLink={leadLink} browse={browse} preview={preview} now={now} today={today}
+            attention={attention} list={pipelineList} setList={setPipelineList} toggle={()=>showPipeline(!attention)}/>}
           {!connect && (view === "dashboard" || view === "pipeline") && (
             <LeadPipeline
               rows={rows}

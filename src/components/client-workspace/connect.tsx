@@ -1,3 +1,4 @@
+import type { PipelineModel } from "@/lib/connect-pipeline";
 import { primaryLead, intakeSummary, route } from "@/lib/connect-sources";
 import { SourceReport } from "./sources";
 import { salesSummary, stageNames, salesStage, stages } from "@/lib/connect-sales";
@@ -9,7 +10,7 @@ import { ArrowRight, ArrowUpRight, Compass, Globe2, Phone } from "lucide-react";
 import { inquiryWebsite } from "@/lib/client-workspace";
 import { FollowupQueue, useToday } from "./followups";
 import type { InquiryRow } from "@/lib/inquiries-data";
-import { monthKey, monthLabel, monthRows, reviewQueue, type Article } from "@/lib/compass-connect";
+import { monthKey, monthLabel, monthRows, type Article } from "@/lib/compass-connect";
 
 export type ConnectTab = "dashboard" | "leads" | "pipeline" | "marketing";
 const tabs = ["dashboard", "leads", "pipeline", "marketing"] as const;
@@ -34,16 +35,15 @@ export function ConnectNav({ view, change, total }: {
   </header>;
 }
 
-export function ConnectDashboard({ rows, now, total, leadLink, browse, month, setMonth, onOpen, openPipeline }: {
+export function ConnectDashboard({ rows, now, total, leadLink, browse, month, setMonth, onOpen, openPipeline, pipeline }: {
   rows: InquiryRow[]; now: number; total: number; leadLink: (id: string) => string;
-  onOpen: () => void; openPipeline: () => void;
+  onOpen: () => void; openPipeline: (urgent:boolean) => void; pipeline:PipelineModel;
   browse: (status: string, month?: string, method?: string, host?: string) => void;
   month: string; setMonth: (key: string) => void;
 }) {
   const today = useToday(now);
   const followups = {rows:rows.filter(r=>r.connect_source?.kind!=="test"), today, leadLink, onOpen};
-  const jobs = rows.filter(primaryLead);
-  const queue = reviewQueue(jobs);
+  const {jobs,attention:queue,priorities} = pipeline;
   const pending = jobs.filter(r => salesStage(r)==="new");
   const current = monthKey(now);
   const thisMonth = monthRows(pending,current,now).length;
@@ -67,14 +67,15 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
     <div className="grid gap-5 lg:grid-cols-[1.04fr_1fr]">
       <section className={panel+" flex min-w-0 flex-col p-4 sm:p-6"} aria-label="Needs attention">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl font-semibold tracking-tight">Needs attention</h2>
-          <span className="rounded-full bg-orange-50 px-3 py-1.5 text-sm font-semibold text-orange-900">{pending.length} marked new</span>
+          <h2 className="text-xl font-semibold tracking-tight">Needs Attention</h2>
+          <span className="rounded-full bg-orange-50 px-3 py-1.5 text-sm font-semibold text-orange-900">{queue.length} of {pipeline.open.length} open</span>
         </div>
-        <p className="mb-4 mt-3 text-sm text-slate-600">{pending.length
-          ? `${thisMonth} from ${currentLabel} · ${pending.length-thisMonth} from earlier months`
-          : "No new inquiries need review."}</p>
+        <p className="mb-4 mt-3 text-sm text-slate-600">{queue.length
+          ? "Due follow-ups first, then older inquiries and missing next steps."
+          : "No overdue follow-ups or missing next steps to review."}</p>
         <ul className="divide-y divide-slate-100 border-t border-slate-100">
-          {queue.map(row => {
+          {queue.slice(0,4).map(row => {
+            const priority=priorities.get(row.id)!;
             const method = route(row);
             const call = method==="Phone call";
             const Icon = call ? Phone : Globe2;
@@ -85,23 +86,24 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{row.name}</p>
-                  <p className="break-words text-sm text-slate-600">{call ? "Business line · Phone call" : method==="Website form"
-                    ? inquiryWebsite(row.page_url)+" · Website form" : "Other inquiry"}</p>
+                  <p className="line-clamp-2 break-words text-sm text-slate-600">{priority.task}</p>
                 </div>
-                <time dateTime={row.received_at} className="shrink-0 text-xs text-slate-600">
-                  {new Date(row.received_at).toLocaleDateString("en-US",{month:"short",day:"numeric",year:monthKey(Date.parse(row.received_at)).slice(0,4)===current.slice(0,4)?undefined:"numeric",timeZone:"America/Chicago"})}
-                </time>
+                <span className={"max-w-[38%] rounded-lg px-2 py-1 text-xs font-semibold "+(priority.rank===0?"bg-red-50 text-red-800":"bg-orange-50 text-orange-900")}>{priority.label}</span>
                 <ArrowRight className="size-4 shrink-0 text-blue-800" aria-hidden/>
               </Link>
             </li>;
           })}
         </ul>
         <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-slate-100 pt-4">
-          {pending.length>0 && <button type="button" className="inline-flex min-h-11 items-center gap-3 rounded-xl bg-blue-800 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-900" onClick={()=>browse("new")}>
-            Review all {pending.length} <ArrowRight aria-hidden className="size-4"/>
+          {queue.length>0 && <button type="button" className="inline-flex min-h-11 items-center gap-3 rounded-xl bg-blue-800 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-900" onClick={()=>openPipeline(true)}>
+            Review {queue.length} in Pipeline <ArrowRight aria-hidden className="size-4"/>
           </button>}
           <FollowupQueue {...followups} upcoming/>
         </div>
+        {pending.length>0&&<div className="mt-2 flex flex-wrap items-center gap-x-3">
+          <button type="button" className={action} onClick={()=>browse("new")}>New leads ({pending.length})</button>
+          <span className="text-xs text-slate-600">{thisMonth} from {currentLabel} · {pending.length-thisMonth} from earlier months</span>
+        </div>}
         <button type="button" className={action+" mt-1 self-start"} onClick={()=>browse("")}>View all leads ({total}) <ArrowRight className="size-4" aria-hidden/></button>
       </section>
       <section className={panel+" flex min-w-0 flex-col p-4 sm:p-6"} aria-label="Monthly performance">
@@ -149,7 +151,7 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
           {closed>0 && <button type="button" className={action} onClick={()=>browse("closed",month)}>
             Review {closed} closed {closed===1?"inquiry":"inquiries"} <ArrowRight className="size-4" aria-hidden/>
           </button>}
-          <button type="button" className={action} onClick={openPipeline}>View pipeline <ArrowRight className="size-4" aria-hidden/></button>
+          <button type="button" className={action} onClick={()=>openPipeline(false)}>View pipeline <ArrowRight className="size-4" aria-hidden/></button>
         </div>
         {leads.length>0 && <details className="border-t border-slate-100 text-sm">
           <summary className="cursor-pointer py-3 font-semibold text-blue-800">View stages for these leads</summary>

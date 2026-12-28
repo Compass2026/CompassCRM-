@@ -439,6 +439,12 @@ try {
   await team.getByText("Read-only preview",{exact:true}).waitFor();
   assert.deepEqual(await previewNav.getByRole("button").allTextContents(),["Dashboard","Leads3","Pipeline","Marketing"]);
   await team.getByRole("region",{name:"Monthly performance"}).waitFor();
+  await team.getByRole("button",{name:/Review [0-9]+ in Pipeline/}).click();
+  const previewSwitch=team.getByRole("switch",{name:/Needs Attention/});
+  assert.equal(await previewSwitch.getAttribute("aria-checked"),"true");
+  await previewSwitch.click();
+  assert.equal(await team.locator('[data-opportunity][draggable=true]').count(),0);
+  assert.equal(await team.getByRole("button",{name:/^Update /}).count(),0);
   await previewNav.getByText("Pipeline").click();
   await team.getByRole("region",{name:"Lead pipeline"}).waitFor();
   await previewNav.getByText("Marketing").click();
@@ -499,6 +505,15 @@ try {
     await portal.getByLabel("Search leads").waitFor();
     await nav.getByText("Pipeline").click();
     await portal.getByRole("region",{name:"Lead pipeline"}).waitFor();
+    const attention=portal.getByRole("switch",{name:/Needs Attention/});
+    await attention.click();
+    await portal.getByText(/Overdue first/).waitFor();
+    assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await attention.click();
+    await portal.getByLabel("Search pipeline").fill("Casey Neighbor");
+    await portal.locator("[data-opportunity]").first().waitFor();
+    assert.equal(await portal.locator("[data-opportunity]").count(),1);
+    await portal.getByLabel("Search pipeline").fill("");
     await nav.getByText("Marketing").click();
     const sitesReport=portal.getByRole("region",{name:"Website performance"});
     await sitesReport.getByText("a.example.test",{exact:true}).waitFor();
@@ -606,6 +621,32 @@ try {
   assert.equal(await totalBooked.count(),0);
   ok("Connect sales persists estimates and wins, reconciles bookings, restores reminders on reopening and records a loss");
 
+  await portal.setViewportSize({width:1440,height:960});
+  await pilotNav.getByText("Pipeline").click();
+  const demoCard=salesBoard.getByRole("article").filter({hasText:"Casey Neighbor"});
+  await demoCard.dragTo(salesBoard.getByRole("region",{name:"Estimate sent",exact:true}));
+  const modal=portal.getByRole("dialog",{name:"Update opportunity"});
+  assert.equal(await modal.getByLabel("Sales stage").inputValue(),"estimate");
+  await modal.getByRole("button",{name:"Close editor"}).click();
+  await salesBoard.getByRole("region",{name:"New",exact:true}).getByText("Casey Neighbor").waitFor();
+  await demoCard.getByRole("button",{name:"Update Casey Neighbor"}).click();
+  await modal.getByLabel("Sales stage").selectOption("estimate");
+  await modal.getByLabel("Estimate ($)").fill("2800");
+  await modal.getByRole("button",{name:"Save sales"}).click();
+  await modal.waitFor({state:"hidden"});
+  await salesBoard.getByRole("region",{name:"Pipeline totals"}).getByText("$2,800.00").waitFor();
+  await pilotNav.getByText("Dashboard").click();
+  await portal.getByRole("button",{name:/Review [0-9]+ in Pipeline/}).click();
+  await demoCard.getByRole("button",{name:"Update Casey Neighbor"}).click();
+  await modal.getByLabel("Next step").fill("Check training date");
+  await modal.getByLabel("Due date (Central)").fill("2090-01-05");
+  await modal.getByRole("button",{name:"Schedule follow-up"}).click();
+  await modal.waitFor({state:"hidden"});
+  await demoCard.waitFor({state:"hidden"});
+  await salesBoard.getByRole("region",{name:"Pipeline totals"}).getByText("$2,800.00").waitFor();
+  await salesBoard.getByRole("switch",{name:/Needs Attention/}).click();
+  await demoCard.waitFor();
+  ok("Pipeline confirms drag changes, saves estimates and clears attention after a future reminder");
   // Add old rows only inside the disposable database, with no intake calls.
   sql(`insert into inquiries(client_id,source_id,submission_id,name,message,submitted_at,received_at,payload_sha256)
     select client_id,id,'old-test-'||n,'Archive contact '||n,'Past request',
