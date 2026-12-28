@@ -20,7 +20,12 @@ test('mailbox scopes exclude agency operations and callbacks are exact allowlist
 });
 function fakeDB({portalClient=client,active=true,member=false}={}){
  const tables={clients:[{id:client,status:'active'},{id:other,status:'active'}],crm_lite_settings:[{client_id:client,enabled:true,portal_enabled:true},{client_id:other,enabled:true,portal_enabled:true}],team_members:member?[{auth_user_id:actor,role:'admin',email:'admin@example.test'}]:[],portal_users:[{id:actor,auth_user_id:actor,client_id:portalClient,is_active:active,email:'owner@example.test'}],client_mailboxes:[{client_id:client,expected_email:'owner@example.test',enabled:true,connected_email:'owner@example.test',token_secret:'PRIVATE_TOKEN',generation:revision}],inquiries:[{id:inquiry,client_id:client,email:'lead@example.test'}],client_email_threads:[],client_email_drafts:[],client_email_messages:[]};
- const writes=[];return {tables,writes,auth:{getUser:async jwt=>jwt==='valid'?{data:{user:{id:actor}}}:{data:null,error:'bad'}},rpc:async()=>({data:null,error:null}),from(table){let filters=[],action=null,payload;const q={select(){return q},eq(k,v){filters.push([k,v]);return q},in(k,v){filters.push([k,v]);return q},order(){return q},limit(){return q},update(v){action='update';payload=v;return q},insert(v){action='insert';payload=v;return q},upsert(v){action='upsert';payload=v;return q},delete(){action='delete';return q},maybeSingle:async()=>{const rows=(tables[table]||[]).filter(r=>filters.every(([k,v])=>Array.isArray(v)?v.includes(r[k]):r[k]===v));return {data:rows[0]||null,error:null}},then(resolve){if(action)writes.push({table,action,payload});return Promise.resolve({data:(tables[table]||[]).filter(r=>filters.every(([k,v])=>r[k]===v)),error:null}).then(resolve)}};return q;}};
+ const writes=[];return {tables,writes,auth:{getUser:async jwt=>jwt==='valid'?{data:{user:{id:actor}}}:{data:null,error:'bad'}},rpc:async()=>({data:null,error:null}),from(table){let filters=[],action=null,payload;const q={select(){return q},eq(k,v){filters.push([k,v]);return q},in(k,v){filters.push([k,v]);return q},order(){return q},limit(){return q},update(v){action='update';payload=v;return q},insert(v){action='insert';payload=v;return q},upsert(v){action='upsert';payload=v;return q},delete(){action='delete';return q},maybeSingle:async()=>{const rows=(tables[table]||[]).filter(r=>filters.every(([k,v])=>Array.isArray(v)?v.includes(r[k]):r[k]===v));return {data:rows[0]||null,error:null}},then(resolve){
+      const rows=(tables[table]||[]).filter(r=>filters.every(([k,v])=>r[k]===v));
+      if(action)writes.push({table,action,payload});
+      if(action==='update')rows.forEach(row=>Object.assign(row,payload));
+      return Promise.resolve({data:rows,error:null}).then(resolve)
+    }};return q;}};
 }
 const req=(body,jwt='valid')=>new Request('https://project.example.test/functions/v1/client-mailbox',{method:'POST',headers:{Authorization:'Bearer '+jwt},body:JSON.stringify(body)});
 test('unauthenticated, inactive and cross-client callers cannot read or write mailbox data',async()=>{
@@ -81,4 +86,93 @@ test('mailbox connection fails closed without its separate external OAuth app',a
  assert.equal(response.status,409);assert.equal((await response.json()).error,'oauth_not_configured');
  assert.deepEqual(requested.sort(),['CLIENT_MAILBOX_GOOGLE_CLIENT_ID','CLIENT_MAILBOX_GOOGLE_CLIENT_SECRET']);
  assert.equal(db.writes.length,0);
+});
+
+function pilotMailbox(overrides = {}) {
+  const db = fakeDB();
+  Object.assign(db.tables.client_mailboxes[0], {
+    provider: 'resend', reply_domain: 'reply.example.test',
+    api_key_secret: 'TEST_SCOPE', resend_ready: true, ...overrides,
+  });
+  db.tables.client_email_threads = [{
+    id: other, client_id: client, inquiry_id: inquiry, recipient: 'lead@example.test',
+    reply_token: actor, subject: 'Training',
+  }];
+  return db;
+}
+const pilotReq = mode => req({client_id: client, inquiry_id: inquiry, mode, revision});
+
+test('Resend hold permits saved replies but refuses sending before provider or key access', async () => {
+  for (const patch of [
+    {resend_ready: false}, {connected_email: 'unrelated@example.test'},
+    {api_key_secret: null}, {reply_domain: null},
+  ]) {
+    const db = pilotMailbox(patch);
+    db.tables.client_email_messages.push({
+      client_id: client, thread_id: other, status: 'received', body: 'Test reply',
+    });
+    let calls = 0;
+    db.rpc = async () => { calls++; return {data: null}; };
+    const handle = createMailbox(db, 'https://project.example.test', async () => { calls++; });
+    assert.equal((await (await handle(pilotReq('status'))).json()).connected, false);
+    const thread = await (await handle(pilotReq('load'))).json();
+    assert.equal(thread.messages[0].body, 'Test reply');
+    assert.equal((await (await handle(pilotReq('send'))).json()).error, 'email_not_ready');
+    assert.equal(calls, 0);
+    assert.equal(db.writes.length, 0);
+  }
+});
+
+test('Resend uses the saved recipient, scoped sender and thread address and never resends an uncertain revision', async () => {
+  for (const status of [408, 409, 503]) {
+    const db = pilotMailbox();
+    const message = {
+      id: inquiry, actor_id: actor, request_id: revision, client_id: client,
+      thread_id: other, sender: 'owner@example.test', recipient: 'lead@example.test',
+      subject: 'Training', body: 'Test only', status: 'unknown', rfc_message_id: '<test@example.test>',
+    };
+    const sent = [];
+    let claims = 0;
+    db.rpc = async (name, args) => {
+      if (name === 'get_secret') {
+        assert.equal(args.secret_name, 'TEST_SCOPE');
+        return {data: 'fixture'};
+      }
+      assert.equal(name, 'client_mailbox_claim_send');
+      return {data: {claimed: claims++ === 0, message}};
+    };
+    const handle = createMailbox(db, 'https://project.example.test', async (url, init) => {
+      sent.push({url, headers: init.headers, payload: JSON.parse(init.body)});
+      return Response.json({}, {status});
+    });
+    assert.equal((await (await handle(pilotReq('status'))).json()).connected, true);
+    for (let n = 0; n < 2; n++) {
+      const reply = await handle(pilotReq('send'));
+      assert.equal((await reply.json()).send_status, 'unknown');
+    }
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, 'https://api.resend.com/emails');
+    assert.deepEqual(sent[0].payload.to, ['lead@example.test']);
+    assert.equal(sent[0].payload.from, message.sender);
+    assert.equal(sent[0].payload.reply_to, 'r.' + actor + '@reply.example.test');
+    assert.equal(sent[0].headers['Idempotency-Key'], 'crm-' + revision);
+    assert.equal(db.writes[0].payload.status, 'unknown');
+  }
+});
+
+test('a delivery callback wins a race with a late send error', async () => {
+  const db = pilotMailbox();
+  const message = {
+    id: inquiry, client_id: client, thread_id: other, sender: 'owner@example.test',
+    recipient: 'lead@example.test', request_id: revision, status: 'unknown',
+  };
+  db.rpc = async name => name === 'get_secret'
+    ? {data: 'fixture'} : {data: {claimed: true, message}};
+  const handle = createMailbox(db, 'https://project.example.test', async () => {
+    db.tables.client_email_messages.push({...message, status: 'accepted', delivery_status: 'delivered'});
+    return Response.json({}, {status: 503});
+  });
+  const result = await (await handle(pilotReq('send'))).json();
+  assert.equal(result.send_status, 'accepted');
+  assert.equal(result.messages[0].delivery_status, 'delivered');
 });

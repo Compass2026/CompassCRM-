@@ -85,11 +85,11 @@ export function MailboxConnection({
       <p className="mt-1 text-xs text-slate-600">
         {status
           ? `${status.email || "Business email"} · ${status.connected ? "Ready" : "Setup in progress"}`
-          : "Loading email settings…"}
+          : error ? "Email status unavailable" : "Loading email settings…"}
       </p>
       <p className="mt-2 text-xs text-slate-500">
-        Send and receive lead conversations here. Your regular business inbox
-        stays separate.
+        Your regular business inbox stays separate. Replies to emails sent
+        through Compass appear on the original lead.
       </p>
       {error && (
         <p role="alert" className="mt-2 text-xs text-red-700">
@@ -156,7 +156,10 @@ export function MailboxThread({
     setError("");
     setNotice("");
     try {
-      const snapshot: Snapshot = await call(clientId, mode, {
+      // Reload stored replies even while outbound delivery is on hold.
+      // Never initiate an OAuth sync for a disconnected mailbox.
+      const operation = mode === "sync" && !connected ? "load" : mode;
+      const snapshot: Snapshot = await call(clientId, operation, {
         inquiry_id: inquiryId,
         ...(mode === "save_draft" ? { body } : {}),
         ...(mode === "send" ? { revision: data?.draft?.revision } : {}),
@@ -187,7 +190,7 @@ export function MailboxThread({
         <button
           type="button"
           onClick={() => act("sync")}
-          disabled={!connected || !!busy}
+          disabled={!data || !!busy}
           className="font-semibold text-blue-700 disabled:opacity-50"
         >
           {busy === "sync" ? "Refreshing…" : "Refresh replies"}
@@ -232,8 +235,8 @@ export function MailboxThread({
       </div>
       {!connected && (
         <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
-          Business email setup must be completed before sending or receiving
-          replies. Your drafts can be saved now.
+          Sending is paused. You can save drafts and refresh this conversation
+          to see replies already received.
         </p>
       )}
       {uncertain && (

@@ -43,3 +43,55 @@ test('Resend migration enforces readiness, idempotent callbacks, delivery order 
  await assert.rejects(save({...event,event_id:'browser'}),/permission denied/);
  }finally{await db.close();}
 });
+
+test('signed replies can arrive before outbound activation and only reach the matching lead thread', async () => {
+  const target = 'r.' + revision + '@reply.example.test';
+  const message = {id: iid, from: 'Customer <lead@example.test>', to: [target], text: 'Received your test'};
+  const event = {type: 'email.received', created_at: new Date().toISOString(),
+    data: {email_id: iid, from: message.from, to: [target]}};
+  const saved = [];
+  const db = {
+    from(name) {
+      const row = name === 'client_email_threads'
+        ? {reply_token: revision, client_id: cid, recipient: 'lead@example.test'}
+        : {client_id: cid, provider: 'resend', enabled: true, resend_ready: false, reply_domain: 'reply.example.test'};
+      let match = true;
+      return {
+        select() {return this;},
+        eq(key, value) {match &&= row[key] === value; return this;},
+        async maybeSingle() {return {data: match ? row : null};},
+      };
+    },
+    async rpc(name, args) {
+      if (name === 'get_secret') return {data: args.secret_name === 'CLIENT_RESEND_WEBHOOK_SECRET' ? secret : 'fixture'};
+      saved.push([name, args.p]);
+      return {data: null};
+    },
+  };
+  let attempts = 0;
+  const urls = [];
+  const handler = createEmailWebhook(db, (raw, headers, key) => new Webhook(key).verify(raw, headers),
+    async url => {
+      urls.push(url);
+      attempts++;
+      if (attempts === 1) return new Response(null, {status: 503});
+      if (attempts === 2) return Response.json({...message, from: 'different@example.test'});
+      return Response.json(message);
+    });
+  for (const changes of [{from: 'other@example.test'}, {to: [target, target]},
+    {to: [target.replace('reply.', 'wrong.')]}, {to: [target.replace(revision, uid)]}]) {
+    const res = await handler(req({...event, data: {...event.data, ...changes}}));
+    assert.equal(res.status, 200);
+  }
+  assert.equal(attempts, 0);
+  assert.equal((await handler(req(event))).status, 503);
+  assert.equal((await handler(req(event))).status, 200);
+  assert.equal(saved.length, 0);
+  assert.equal((await handler(req(event))).status, 200);
+  assert.deepEqual(urls, Array(3).fill('https://api.resend.com/emails/receiving/' + iid));
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0][0], 'client_email_record_event');
+  assert.equal(saved[0][1].reply_token, revision);
+  assert.equal(saved[0][1].body, message.text);
+  assert.equal(saved[0][1].recipient, target);
+});

@@ -51,8 +51,9 @@ export async function refreshMobileCallbacks(db:DB,cid:string,iid:string,request
         const children=await provider.call(`/Calls.json?ParentCallSid=${call.provider_sid}&PageSize=2`);
         if(children.next_page_uri || children.calls?.length!==1) {unavailable++;return;}
         const child=children.calls[0];
-        if(child.account_sid!==call.callback_account_sid || child.parent_call_sid!==call.provider_sid || child.to!==call.to_number || child.from!==call.from_number || (call.callback_child_sid && child.sid!==call.callback_child_sid)) throw Error("identity");
-        if(done.includes(child.status)){state=child.status;phase="finished";duration=Number(child.duration);}
+        if(!sid(child.sid,"CA") || child.direction!=="outbound-dial" ||
+          child.account_sid!==call.callback_account_sid || child.parent_call_sid!==call.provider_sid || child.to!==call.to_number || child.from!==call.from_number || (call.callback_child_sid && child.sid!==call.callback_child_sid)) throw Error("identity");
+        if(done.includes(child.status)){state=child.status;phase="finished";duration=child.duration==null || child.duration==="" ? null : Number(child.duration);}
         else if(child.status==="in-progress"){state="in-progress";phase="connected";}
       } else if(done.includes(remote.status)) {
         state=remote.status==="completed"?"callback-canceled":`mobile-${remote.status}`;phase="finished";
