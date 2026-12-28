@@ -30,6 +30,7 @@ const upstream=http.createServer(async(req,res)=>{
  if(url.pathname==='/rest/v1/rpc/portal_seen')return reply(null);
  if(url.pathname==='/rest/v1/rpc/portal_has_reporting_access')return reply(actor===portalId);
  if(url.pathname==='/rest/v1/team_members')return reply(actor===teamId?[{id:teamId}]:[]);
+ if(req.method==='GET'&&url.pathname==='/rest/v1/team_connect_crm_lite'&&url.searchParams.get('select')==='client_id'&&url.searchParams.get('client_id')==='eq.'+clientId)return reply([]);
  if(url.pathname==='/rest/v1/clients')return reply(client);
  if(url.pathname==='/rest/v1/portal_client')return reply(client);
  if(['/rest/v1/portal_billing_summary','/rest/v1/portal_crm_lite'].includes(url.pathname))return reply(null);
