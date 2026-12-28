@@ -15,7 +15,7 @@ type RoleGroup = {
   id: string;
   description: string;
   color: "sky" | "indigo" | "emerald" | "amber";
-  roles: { name: string; role: string; summary: string; headingId: string }[];
+  roles: { name: string; role: string; summary: string; headingId: string; stableKey?: string }[];
 };
 
 const groups: RoleGroup[] = [
@@ -134,7 +134,9 @@ const groups: RoleGroup[] = [
     "color": "amber",
     "roles": [
       {
-        "name": "Anchor",
+        "name": "Jenny",
+        // Preserve the existing directory key and Google Docs heading; rename the display label only.
+        "stableKey": "Anchor",
         "headingId": "h.khsylvh04er6",
         "role": "Personal Executive Assistant",
         "summary": "keeps priorities, routines, calendar, relationships and birthdays on track."
@@ -212,7 +214,7 @@ export default async function CompassCommandPage() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {group.roles.map((role) => (
-              <article key={role.name} data-specialist={role.name} className={"flex min-w-0 flex-col rounded-2xl border p-5 shadow-card " + tones[group.color].card}>
+              <article key={role.stableKey ?? role.name} data-specialist={role.stableKey ?? role.name} className={"flex min-w-0 flex-col rounded-2xl border p-5 shadow-card " + tones[group.color].card}>
                 <div className="flex items-center gap-3">
                   <span aria-hidden className={"grid size-11 shrink-0 place-items-center rounded-xl border text-lg font-bold " + tones[group.color].badge}>{role.name.slice(0, 1)}</span>
                   <div className="min-w-0">
