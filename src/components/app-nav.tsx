@@ -17,11 +17,15 @@ const links = [
   { href: "/settings", label: "Settings" },
 ];
 
-export function AppNav({ className, citations = false, sales = false }: { className?: string; citations?: boolean; sales?: boolean }) {
+export function AppNav({ className, citations = false, sales = false, command = false }: { className?: string; citations?: boolean; sales?: boolean; command?: boolean }) {
   const pathname = usePathname();
   // Citations appears only while its server-side flag is on (src/lib/citations-flag.ts).
   const core = citations ? [...links.slice(0, 4), { href: "/citations", label: "Citations" }, ...links.slice(4)] : links;
-  const visible = sales ? [...core.slice(0, 2), { href: "/sales", label: "Sales" }, ...core.slice(2)] : core;
+  const agencyLinks = [
+    ...(command ? [{ href: "/command", label: "Command" }] : []),
+    ...(sales ? [{ href: "/sales", label: "Sales" }] : []),
+  ];
+  const visible = [...core.slice(0, 2), ...agencyLinks, ...core.slice(2)];
   const railRef = useActiveInView<HTMLElement>(pathname);
   return (
     <nav ref={railRef} aria-label="Main" className={cn(navTrack, "sm:w-auto", className)}>
