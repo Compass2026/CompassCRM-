@@ -10,6 +10,7 @@ import { useActiveInView } from "@/components/use-active-in-view";
 const tabs = [
   { label: "Overview", segment: "" },
   { label: "Progress", segment: "growth" },
+  { label: "Growth Strategy", segment: "growth-strategy" },
   { label: "Plan", segment: "plan" },
   { label: "Onboarding", segment: "onboarding" },
   { label: "Agreements", segment: "agreements" },
@@ -104,7 +105,7 @@ export function ClientTabs({ clientId, citations = false }: { clientId: string; 
         {visible.map((tab) => {
           const href = tab.segment ? `${base}/${tab.segment}` : base;
           const active = tab.segment
-            ? pathname.startsWith(href)
+            ? pathname === href || pathname.startsWith(href + "/")
             : pathname === base;
           return (
             <Link

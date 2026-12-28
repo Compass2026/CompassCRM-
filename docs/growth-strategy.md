@@ -1,0 +1,9 @@
+# Navigator — Growth Strategy (team workspace)
+
+Client → Growth Strategy is an internal Compass planning view, separate from Progress, Planner and Authority. It uses the recorded Authority service package and report measurement ledger. Source and scope remain separate; no provider calls, publication, budget changes, automatic approvals or historical baselines are created.
+
+A quarter revision records a concise goal, research/evidence, the three proposed monthly multi-channel campaigns, measurement plan and decisions with an HTTPS link to the source plan. The link does not grant access to that document. The strategy record is not a substitute for the agreement, channel approval or delivery ledger, and "internal draft" does not mean the client approved it. The plan may be revised; past revisions are retained and readable by Compass teammates only. A stale revision is rejected; reload before resubmitting. Map-tracking-only accounts cannot write full-service plans.
+
+The additive migration has no production seed, no external effects, no provider access or cron, and no portal policies. Apply the migration before deploying the route after independent review and testing. Both the route and action use the actual team session with RLS, never a service-role reader. Table grants prevent normal team sessions from overwriting/deleting revisions or supplying attribution; the database stamps actor/time and validates the next version. The existing portal is unchanged.
+
+For the first account, after the reviewed release, use the actual client workspace and the existing owner-approved source plan. Save the verified concise draft via the form, preserve any approvals in their existing workflows, and verify exact quarter/client/version. Do not pre-seed real strategy details in the repo. Any unavailable measurements or decisions must remain explicitly unknown.
