@@ -1,4 +1,4 @@
-export type Article = { title: string; url: string; date: string; site: string };
+export type Article = { title: string; url: string; date: string; site: string; image?: string };
 
 // The database decides membership. Missing or incompatible projections keep
 // the ordinary portal. Never use a browser parameter to opt into the pilot.
@@ -11,7 +11,9 @@ export function connectArticles(value: unknown): Article[] | null {
         !/^https:\/\/[a-zA-Z0-9.-]+\/[a-zA-Z0-9_./%-]+$/.test(item.url)) continue;
     try {
       const site = new URL(item.url).hostname.replace(/^www\./, "");
-      articles.push({ title: item.title, date: item.date, url: item.url, site });
+      const image = typeof item.image === "string" && /^\/blog\/images\/[a-zA-Z0-9_-]+\.(webp|png|jpe?g)$/.test(item.image)
+        ? new URL(item.image, item.url).href : null;
+      articles.push({ title: item.title, date: item.date, url: item.url, site, ...(image ? {image} : {}) });
     } catch { continue; }
   }
   return articles;

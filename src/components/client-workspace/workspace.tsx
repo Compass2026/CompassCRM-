@@ -37,10 +37,11 @@ import { MailboxConnection, MailboxThread } from "./mailbox";
 import { LeadText, WorkspacePhone, LeadCalls } from "./phone";
 import { monthKey, monthLabel, monthRows, type Article } from "@/lib/compass-connect";
 import type { Marketing } from "@/lib/connect-marketing";
-import { ConnectDashboard, ConnectMarketing, ConnectNav, type ConnectTab } from "./connect";
+import { ConnectDashboard, ConnectNav, type ConnectTab } from "./connect";
 import { PAGE_SIZE, repeatIds } from "@/lib/connect-followups";
 import { ChannelHistory } from "./channel-history";
 import { useToday } from "./followups";
+import { ConnectMarketing } from "./marketing";
 import { SalesPipeline } from "./sales-pipeline";
 import { pipelineModel } from "@/lib/connect-pipeline";
 
@@ -354,7 +355,7 @@ export function ClientWorkspace({
               browse={browse} month={period} setMonth={setPeriod} onOpen={() => browse("")}
               pipeline={pipeline} openPipeline={showPipeline} />
           )}
-          {connect && view === "marketing" && <ConnectMarketing articles={articles} marketing={marketing} />}
+          {connect && view === "marketing" && <ConnectMarketing articles={articles} marketing={marketing} rows={rows} jobs={jobs} now={now} />}
           {connect && view === "pipeline" && !error && <SalesPipeline
             model={pipeline} leadLink={leadLink} browse={browse} preview={preview} now={now} today={today}
             attention={attention} list={pipelineList} setList={setPipelineList} toggle={()=>showPipeline(!attention)}/>}
