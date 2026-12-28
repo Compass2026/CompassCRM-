@@ -115,6 +115,40 @@ try {
   await page.goto(base+"/sales",{waitUntil:"networkidle"});
   await page.getByRole("heading",{name:"Compass Sales",exact:true}).waitFor();
   assert.ok(await page.getByRole("link",{name:"Sales",exact:true}).isVisible());
+  // Compass Command shares the existing admin-only app navigation, and keeps
+  // the living Google Doc as its canonical complete job-description source.
+  const rosterUrl="https://docs.google.com/document/d/1wBy8AKYmcQKT6rsTFAABq3N96wFBWoWyFnRXkFJSUKE/edit";
+  await page.getByRole("link",{name:"Command",exact:true}).click();
+  await page.waitForURL(/\/command$/);
+  await page.getByRole("heading",{name:"Specialist directory",exact:true}).waitFor();
+  assert.equal(await page.getByRole("link",{name:"Command",exact:true}).getAttribute("aria-current"),"page");
+  const roles=["Tyson","Scout","Architect","Harbor","Navigator","Forge","Beacon","Pulse","Vector","Relay","Bridge","Sentinel","Horizon","Scribe","Anchor","Steward","Coach"];
+  assert.equal(await page.locator("[data-specialist]").count(),roles.length);
+  for(const role of roles) {
+    const card=page.locator(`[data-specialist="${role}"]`);
+    assert.equal(await card.getByRole("heading",{name:role,exact:true}).count(),1);
+    assert.equal(await card.getByRole("link",{name:`Read ${role} in the master roster (opens Google Docs)`}).getAttribute("href"),rosterUrl);
+  }
+  assert.deepEqual(await page.locator("#support [data-specialist]").evaluateAll(cards=>cards.map(c=>c.dataset.specialist)),["Anchor","Steward","Coach"]);
+  assert.equal(await page.getByRole("link",{name:"Open master roster ↗",exact:true}).getAttribute("href"),rosterUrl);
+  assert.equal(await page.getByRole("link",{name:"Open Executive OS ↗",exact:true}).getAttribute("href"),"https://executive.compassmarketing.ai");
+  assert.equal(await page.locator("#command-title").evaluate(e=>getComputedStyle(e).color),"rgb(255, 255, 255)","hero heading visible on dark background");
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Command directory does not overflow desktop");
+  if(SHOTS) await page.screenshot({path:SHOTS+"/command-desktop.png",fullPage:true});
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Command directory does not overflow mobile");
+  if(SHOTS) await page.screenshot({path:SHOTS+"/command-mobile.png",fullPage:true});
+  await page.setViewportSize({width:1280,height:900});
+  const noSession=await browser.newContext();
+  try {
+    const anonymous=await noSession.newPage();
+    await anonymous.goto(base+"/command",{waitUntil:"networkidle"});
+    assert.ok(!new URL(anonymous.url()).pathname.startsWith("/command"),"anonymous cannot access Command");
+    assert.equal(await anonymous.locator("[data-specialist]").count(),0);
+    assert.equal(await anonymous.getByRole("link",{name:"Command",exact:true}).count(),0);
+  } finally { await noSession.close(); }
+  await page.getByRole("link",{name:"Sales",exact:true}).click();
+  await page.waitForURL(/\/sales$/);
   await page.getByRole("link",{name:"New prospect",exact:true}).click();
   await page.getByLabel(/Business name/).fill("Example Valley HVAC");
   await page.getByLabel(/Industry/).fill("HVAC");
@@ -211,6 +245,10 @@ try {
   for(const u of [MEMBER,PORTAL]) {
     const other=await contextFor(browser,u,{width:1280,height:900});
     const op=await other.newPage();
+    await op.goto(base+"/command",{waitUntil:"networkidle"});
+    assert.ok(!new URL(op.url()).pathname.startsWith("/command"),"non-admin cannot access Command");
+    assert.equal(await op.locator("[data-specialist]").count(),0);
+    assert.equal(await op.getByRole("link",{name:"Command",exact:true}).count(),0);
     await op.goto(base+"/sales/"+id,{waitUntil:"networkidle"});
     assert.ok(!new URL(op.url()).pathname.startsWith("/sales"));
     assert.equal(await op.getByText("Example Valley HVAC",{exact:true}).count(),0);
@@ -239,7 +277,7 @@ try {
   assert.equal(sql("select count(*) from compass_sales_prospects where name='Would be new'"),"0");
   assert.deepEqual(errors,[]);
   assert.deepEqual(unexpected,[]);
-  console.log("Compass Sales entry-point browser checks passed: intake, stage/evidence gate, source history, duplicate, suppression, mobile, and non-admin isolation.");
+  console.log("Compass Sales and Command entry-point browser checks passed: role directory, canonical links, responsive and admin isolation; sales intake, stage/evidence gate, source history, duplicate, and suppression.");
 } catch (e) {
   console.error(logs); throw e;
 } finally {
