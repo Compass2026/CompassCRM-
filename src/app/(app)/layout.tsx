@@ -85,7 +85,7 @@ export default async function AppLayout({
               </span>
             </span>
           </Link>
-          <AppNav className="order-last sm:order-none" citations={citationsEnabled()} sales={member.role === "admin"} />
+          <AppNav className="order-last sm:order-none" citations={citationsEnabled()} sales={member.role === "admin"} command={member.role === "admin"} />
           <div className="ml-auto flex items-center gap-2">
             <span
               className="hidden size-9 place-items-center rounded-full bg-navy-700 text-xs font-semibold text-white ring-2 ring-card sm:grid"
