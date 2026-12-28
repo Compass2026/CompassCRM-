@@ -90,18 +90,34 @@ function Articles({items,featured=false}:{items:Article[];featured?:boolean}){
 }
 
 function Channels({channels,category,end}:{channels:Channel[];category?:string;end:string}){
-  return <div className="grid gap-4 md:grid-cols-2">{channels.map(c=>{
-    const name=c.platform==="facebook"?"Facebook":"Google Business Profile";
+  const when=(at:string)=>new Date(at).toLocaleString("en-US",{timeZone:"America/Chicago",dateStyle:"medium",timeStyle:"short"})+" Central";
+  return <div className="grid items-start gap-4 md:grid-cols-2">{channels.map(c=>{
+    const name=c.name??(c.platform==="facebook"?"Facebook":"Google Business Profile");
     const live=c.posts.filter(p=>p.state==="published"&&(!end||inPeriod(dayOf(p.at),end)));
     const queued=c.posts.filter(p=>p.state==="scheduled").sort((a,b)=>a.at.localeCompare(b.at));
-    return <section key={name} aria-label={name} className={panel}>
+    const recent=live[0];
+    return <section key={c.page??name} aria-label={name} className={panel}>
+      {c.page&&<p className="mb-1 text-xs font-semibold text-blue-800">Facebook</p>}
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{name}</h3>
         <span className={c.state==="enabled"?"rounded-full bg-teal-50 px-3 py-1 text-xs font-medium text-teal-800":note}>
           {{enabled:"Connected",off:"Paused",missing:"Not connected",check:"Checking connection"}[c.state]}</span></div>
-      {category!=="Upcoming"&&<p className={note+" mt-2"}>{live.length?number(live.length)+" verified posts":"No verified posts for this period."}</p>}
-      {category&&category!=="Upcoming"&&live.map(p=>p.url&&<a className={link+" mr-4"} key={p.url} href={p.url} {...external}>View post · {date(dayOf(p.at))} <ArrowUpRight className="size-4"/></a>)}
-      {category!=="Social posts"&&<p className={note+" mt-1"}>{queued.length?queued.length+" scheduled":"No upcoming posts scheduled."}</p>}
-      {category&&category!=="Social posts"&&queued.map((p,i)=><p key={i} className="mt-2 text-sm">Scheduled · {new Date(p.at).toLocaleString("en-US",{timeZone:"America/Chicago",dateStyle:"medium",timeStyle:"short"})} Central</p>)}
+      {c.synced&&<p className={note+" mt-1"}>Last synced · {when(c.synced)}</p>}
+      {category!=="Upcoming"&&<>
+        <p className={note+" mt-3"}>{live.length?number(live.length)+" published":"No verified posts for this period."}</p>
+        {recent?.url&&<div className="mt-2 rounded-xl bg-slate-50 px-3 pt-3">
+          {recent.excerpt&&<p className="break-words text-sm">{recent.excerpt}{recent.excerpt.length===180?"…":""}</p>}
+          <a className={link} href={recent.url} {...external}>View {recent.format?.toLowerCase()??"post"} · {date(dayOf(recent.at))} <ArrowUpRight className="size-4"/></a>
+        </div>}
+        {category&&live.slice(1).map(p=>p.url&&<a className={link+" mr-4"} key={p.url} href={p.url} {...external}>View {p.format?.toLowerCase()??"post"} · {date(dayOf(p.at))} <ArrowUpRight className="size-4"/></a>)}
+      </>}
+      {category!=="Social posts"&&<>
+        <p className={note+" mt-3"}>{queued.length?queued.length+" scheduled":c.state==="enabled"?"No upcoming posts scheduled.":"Schedule unavailable"}</p>
+        {queued.length>0&&<p className="mt-1 text-sm font-medium">Next {queued[0].format?.toLowerCase()??"post"} · {when(queued[0].at)}</p>}
+        {category&&queued.length>1&&<details className="mt-2">
+          <summary className={link+" cursor-pointer"}>See full schedule ({queued.length})</summary>
+          <ol className="max-h-72 overflow-auto">{queued.map((p,i)=><li key={i} className="border-b border-slate-100 py-2 text-sm">{p.format??"Post"} · {when(p.at)}</li>)}</ol>
+        </details>}
+      </>}
     </section>;
   })}</div>;
 }
