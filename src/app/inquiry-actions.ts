@@ -116,3 +116,25 @@ export async function saveConnectSale(
   refresh("/portal/inquiries");
   return {ok:true,message:"Sale updated."};
 }
+
+export async function saveConnectSource(
+  id:string, revision:number, _prev:InquiryActionState, form:FormData,
+):Promise<InquiryActionState> {
+  const kind=String(form.get("kind"));
+  const primary=kind==="linked"?String(form.get("primary")??""):null;
+  const source=String(form.get("source")??"auto");
+  if(!isUuid(id)||!Number.isSafeInteger(revision)||revision<0||
+    (primary!==null&&(!isUuid(primary)||primary===id)))
+    return {ok:false,message:"Check the selected lead and try again."};
+  const db=await signedIn();
+  if(!db) return {ok:false,message:SIGNED_OUT};
+  const {error}=await db.rpc("crm_connect_source",{
+    p_inquiry:id,p_revision:revision,p_kind:kind,p_primary:primary,p_source:source,
+    p_evidence:source==="auto"?"auto":String(form.get("evidence")??"reviewed"),
+  });
+  if(error) return {ok:false,message:error.message.includes("resolve_sale_or_links")
+    ?"Review this lead’s sale or linked inquiries first. Only an independent lead without an active sale can be excluded or linked."
+    :"Unable to save. Refresh the lead and check your selection."};
+  refresh("/portal/inquiries");
+  return {ok:true,message:"Source saved."};
+}

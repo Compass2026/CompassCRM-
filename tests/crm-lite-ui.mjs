@@ -485,6 +485,13 @@ try {
   ok("Connect persists scheduling, rescheduling, completion, activity and dashboard state");
 
   await portal.goto(`http://localhost:${port}/portal/inquiries?lead=${first.inquiry_id}`,{waitUntil:"networkidle"});
+  const sourcePane=portal.getByRole("region",{name:"Lead source"});
+  await sourcePane.getByLabel("How did they find you?").selectOption("referral");
+  await sourcePane.getByLabel("How do you know?").selectOption("reported");
+  await sourcePane.getByRole("button",{name:"Save source"}).click();
+  await activity.getByText("Source review",{exact:true}).first().waitFor({timeout:12000});
+  await portal.reload({waitUntil:"networkidle"});
+  assert.equal(await sourcePane.getByLabel("How did they find you?").inputValue(),"referral");
   const sales=portal.getByRole("region",{name:"Lead sales"});
   const stage=sales.getByLabel("Sales stage");
   const saveSale=async(label)=>{
@@ -509,6 +516,12 @@ try {
   const performance=portal.getByRole("region",{name:"Monthly performance"});
   const totalBooked=performance.getByRole("paragraph").filter({hasText:/^\$/});
   assert.equal(await totalBooked.innerText(),"$1,250.50");
+  const bySource=portal.getByRole("region",{name:"Revenue by source"});
+  await bySource.getByText("Referral",{exact:true}).waitFor();
+  await bySource.getByText("$1,250.50",{exact:true}).first().waitFor();
+  await bySource.getByRole("button",{name:"How they reached you"}).click();
+  await bySource.getByText("$1,250.50",{exact:true}).first().waitFor();
+  assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await performance.getByText("View booked work",{exact:true}).click();
   assert.equal(await performance.getByRole("link").locator("strong").innerText(),"$1,250.50");
   await pilotNav.getByText("Pipeline").click();

@@ -1,3 +1,5 @@
+import { primaryLead } from "@/lib/connect-sources";
+import { SourceReport } from "./sources";
 import { salesSummary, stageNames, salesStage, stages } from "@/lib/connect-sales";
 import { usd } from "@/lib/connect-sales";
 import type { Channel, Marketing, Snapshot } from "@/lib/connect-marketing";
@@ -36,14 +38,15 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
   onOpen: () => void;
   browse: (status: string, month?: string) => void; month: string; setMonth: (key: string) => void;
 }) {
-  const queue = reviewQueue(rows);
+  const jobs = rows.filter(primaryLead);
+  const queue = reviewQueue(jobs);
   const received = monthRows(rows, month, now);
-  const stats=salesSummary(rows,received,month);
+  const stats=salesSummary(jobs,received.filter(primaryLead),month);
   const outcomes=rows.flatMap(r=>r.connect_sale?.outcome?[r.connect_sale.outcome.slice(0,7)]:[]);
   const months = Array.from(new Set([monthKey(now), ...outcomes, ...rows.map(r => Date.parse(r.received_at))
     .filter(t => t <= now).map(monthKey)])).sort().reverse();
-  const pending = rows.filter(r => r.status === "new").length;
-  return <div className="grid items-start gap-5 lg:grid-cols-[1.15fr_1fr]">
+  const pending = jobs.filter(r => r.status === "new").length;
+  return <><div className="grid items-start gap-5 lg:grid-cols-[1.15fr_1fr]">
     <section className={panel} aria-label="Needs attention">
       <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
         <h2 className="text-lg font-semibold">Needs attention</h2>
@@ -75,9 +78,9 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
           {months.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
         </select>
       </div>
-      <p className="mt-3 text-sm text-slate-600">Leads received in {monthLabel(month)}, grouped by current status.</p>
+      <p className="mt-3 text-sm text-slate-600">Independent leads in {monthLabel(month)} by current status. Linked contacts and reviewed tests are excluded.</p>
       <button type="button" onClick={() => browse("", month)} className="mt-5 flex w-full items-center justify-between rounded-xl bg-[#102641] p-5 text-left text-white hover:bg-slate-800">
-        <span><span className="block text-sm text-slate-200">Leads received</span><strong className="mt-1 block text-4xl">{received.length}</strong></span>
+        <span><span className="block text-sm text-slate-200">Leads received</span><strong className="mt-1 block text-4xl">{received.filter(primaryLead).length}</strong></span>
         <ArrowRight className="size-5 text-orange-300" aria-hidden />
       </button>
       <button type="button" className="flex min-h-12 w-full items-center justify-between gap-2 text-sm hover:text-blue-800" onClick={()=>browse("won",month)}>
@@ -87,7 +90,7 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
         <summary className="cursor-pointer py-3 font-semibold text-blue-800">View stages for these leads</summary>
         {[...stages,"closed" as const].map(stage=><button key={stage} type="button" onClick={()=>browse(stage,month)}
           className="flex min-h-11 w-full items-center justify-between gap-2 hover:text-blue-800">
-          {stageNames[stage]}<strong>{received.filter(r=>salesStage(r)===stage).length}</strong>
+          {stageNames[stage]}<strong>{received.filter(r=>primaryLead(r)&&salesStage(r)===stage).length}</strong>
         </button>)}
       </details>
       <div className="mt-2 rounded-xl bg-emerald-50 p-4 text-emerald-950">
@@ -100,7 +103,9 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
         </details>}
       </div>
     </section>
-  </div>;
+  </div>
+    <SourceReport rows={rows} received={received} booked={stats.booked} leadLink={leadLink}/>
+  </>;
 }
 
 function calendar(value:string) {
