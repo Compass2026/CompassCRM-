@@ -2,7 +2,7 @@
 "use client";
 import { useActionState, useState } from "react";
 import { saveSalesProspect } from "@/app/compass-sales-actions";
-import { allowedStages, salesStageNames, type CompassSalesProspect } from "@/lib/compass-sales";
+import { allowedStages, salesStageNames, architectStatuses, architectStatusNames, type CompassSalesProspect } from "@/lib/compass-sales";
 import { Button } from "@/components/ui/button";
 
 function Field({label,name,value,type="text",required=false,maxLength,placeholder}: {
@@ -29,6 +29,7 @@ export function SalesProspectForm({prospect:p,today}:{prospect?:CompassSalesPros
   const [state,action,pending] = useActionState(saveSalesProspect,{});
   const [conflict,setConflict]=useState<string>(p?.conflict_status??"unchecked");
   const [stage,setStage]=useState<string>(p?.stage??"discovered");
+  const [auditStatus,setAuditStatus]=useState<string>(p?.architect_status??"not_started");
   return <form action={action} className="space-y-5">
     {p && <><input type="hidden" name="id" value={p.id}/><input type="hidden" name="revision" value={p.revision}/></>}
     <section className="surface space-y-4 p-4 sm:p-5">
@@ -54,13 +55,27 @@ export function SalesProspectForm({prospect:p,today}:{prospect?:CompassSalesPros
       <Area label="Verified opportunity / research notes" name="evidence_note" value={p?.evidence_note} required maxLength={3000} placeholder="What was checked, what the public evidence showed, and what remains unknown"/>
       <Area label="Fit score reasoning" name="fit_note" value={p?.fit_note} maxLength={2000} placeholder="Fit /40 · opportunity /30 · maturity /20 · reachability /10"/>
       <label className="block space-y-1.5 text-sm font-medium"><span>Conflict screening</span>
-        <select className="field min-h-11 w-full" name="conflict_status" value={conflict} onChange={e=>setConflict(e.target.value)}>
+        <select className="field min-h-11 w-full" aria-label="Conflict screening" name="conflict_status" value={conflict} onChange={e=>setConflict(e.target.value)}>
           <option value="unchecked">Unchecked – not ready for outreach</option>
           <option value="clear">Reviewed – clear</option>
           <option value="blocked">Conflict / excluded</option>
         </select>
       </label>
       <Area label="Conflict check basis" name="conflict_note" value={p?.conflict_note} maxLength={1000} placeholder="Existing Compass client/prospect exclusion and approved conflict check; no other-company private data"/>
+    </section>
+    <section className="surface space-y-4 p-4 sm:p-5">
+      <div className="rounded-xl border border-violet-200 bg-violet-50 p-4"><p className="text-xs font-bold uppercase tracking-wider text-violet-800">Architect · Pre-sales</p><h2 className="mt-1 text-lg font-bold text-violet-950">Digital footprint audit</h2>
+        <p className="mt-1 text-sm text-violet-900">Record the client-specific audit direction, findings and the internal result. This is not client sharing or outreach approval.</p></div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block space-y-1.5 text-sm font-medium"><span>Architect audit status</span><select name="architect_status" aria-label="Architect audit status" className="field min-h-11 w-full" value={auditStatus} onChange={e=>setAuditStatus(e.target.value)}>
+          {architectStatuses.map(s=><option key={s} value={s}>{architectStatusNames[s]}</option>)}
+        </select></label>
+        <Field label="Audit check date" name="architect_date" type="date" value={p?.architect_date}/>
+      </div>
+      <Area label="Architect audit summary & direction" name="architect_summary" value={p?.architect_summary} maxLength={4000} placeholder="Verified footprint gaps, business-specific priorities, recommended 90-day direction; label unknowns"/>
+      <Field label="Internal audit result / Executive OS link" name="architect_result_url" type="url" value={p?.architect_result_url} maxLength={2048} placeholder="https://"/>
+      <Field label="Supporting evidence link (optional)" name="architect_evidence_url" type="url" value={p?.architect_evidence_url} maxLength={2048} placeholder="https://"/>
+      <p className="text-xs text-muted-foreground">Ready for sales requires a date, summary and actual result link. Use the change note to identify what Architect checked and what remains open.</p>
     </section>
     <section className="surface space-y-4 p-4 sm:p-5">
       <div><h2 className="text-lg font-semibold text-navy-900">Published business contact</h2>
@@ -78,7 +93,7 @@ export function SalesProspectForm({prospect:p,today}:{prospect?:CompassSalesPros
         <p className="text-xs text-muted-foreground">Record factual progress and evidence. Approval is a record, not an automated send. Move one step at a time.</p></div>
       {p && <label className="block space-y-1.5 text-sm font-medium">
         <span>Stage</span>
-        <select name="stage" className="field min-h-11 w-full" value={stage} onChange={e=>setStage(e.target.value)}>
+        <select name="stage" aria-label="Stage" className="field min-h-11 w-full" value={stage} onChange={e=>setStage(e.target.value)}>
           {allowedStages(p.stage).map(s=><option key={s} value={s}>{salesStageNames[s]}</option>)}
         </select>
       </label>}

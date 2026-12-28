@@ -30,7 +30,7 @@ export type Database = {
         Relationships: []
       }
       compass_sales_history: {
-        Row: { prospect_id: string; revision: number; actor_id: string; recorded_at: string; from_stage: CompassSalesStage | null; to_stage: CompassSalesStage; change_note: string; snapshot: Json }
+        Row: { prospect_id: string; revision: number; actor_id: string; recorded_at: string; event_kind: "intake" | "architect_audit" | "stage_change" | "suppression" | "prospect_update"; from_stage: CompassSalesStage | null; to_stage: CompassSalesStage; change_note: string; snapshot: Json }
         Insert: never
         Update: never
         Relationships: []

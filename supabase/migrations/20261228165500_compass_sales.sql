@@ -34,6 +34,11 @@ create table public.compass_sales_prospects (
   fit_note text check (char_length(btrim(fit_note)) between 1 and 2000),
   conflict_status text not null default 'unchecked' check (conflict_status in ('unchecked','clear','blocked')),
   conflict_note text check (char_length(btrim(conflict_note)) between 1 and 1000),
+  architect_status text not null default 'not_started' check (architect_status in ('not_started','draft','ready_for_sales','needs_update')),
+  architect_date date check (architect_date <= current_date),
+  architect_summary text check (char_length(btrim(architect_summary)) between 1 and 4000),
+  architect_result_url text check (architect_result_url ~ '^https://[a-zA-Z0-9][a-zA-Z0-9.-]*([/?#][^[:space:]]*)?$' and length(architect_result_url) <= 2048),
+  architect_evidence_url text check (architect_evidence_url ~ '^https://[a-zA-Z0-9][a-zA-Z0-9.-]*([/?#][^[:space:]]*)?$' and length(architect_evidence_url) <= 2048),
   stage text not null default 'discovered' check (stage in ('discovered','qualified','outreach_approved','contacted','responded','meeting_booked','proposal','won','lost')),
   next_owner text not null default 'Scout' check (char_length(btrim(next_owner)) between 1 and 100),
   next_action text not null check (char_length(btrim(next_action)) <= 1000),
@@ -54,6 +59,9 @@ create table public.compass_sales_prospects (
   check (stage in ('won','lost') or char_length(btrim(next_action)) > 0),
   check (stage in ('discovered','lost','won') or (fit_score >= 80 and fit_score is not null and conflict_status = 'clear')),
   check (stage not in ('outreach_approved','contacted','responded','meeting_booked','proposal','won') or (contact_source_url is not null and (business_email is not null or business_phone is not null))),
+  check (architect_status <> 'not_started' or (architect_summary is null and architect_date is null and architect_result_url is null and architect_evidence_url is null)),
+  check (architect_status = 'not_started' or (architect_summary is not null and architect_date is not null)),
+  check (architect_status <> 'ready_for_sales' or architect_result_url is not null),
   check ((suppression_reason is null) = (suppressed_at is null)),
   check (suppressed_at is null or stage in ('won','lost'))
 );
@@ -67,6 +75,7 @@ create table public.compass_sales_history (
   revision integer not null check (revision > 0),
   actor_id uuid not null,
   recorded_at timestamptz not null default clock_timestamp(),
+  event_kind text not null check (event_kind in ('intake','architect_audit','stage_change','suppression','prospect_update')),
   from_stage text,
   to_stage text not null,
   change_note text not null,
@@ -77,8 +86,8 @@ alter table public.compass_sales_prospects enable row level security;
 alter table public.compass_sales_history enable row level security;
 revoke all on public.compass_sales_prospects, public.compass_sales_history from public, anon, authenticated, service_role;
 grant select on public.compass_sales_prospects, public.compass_sales_history to authenticated;
-grant insert (name,industry,city,state,website_url,source_url,evidence_url,evidence_note,researched_on,contact_name,contact_role,business_email,business_phone,contact_source_url,fit_score,fit_note,conflict_status,conflict_note,next_owner,next_action,due_on,deal_value_cents,last_change_note) on public.compass_sales_prospects to authenticated;
-grant update (name,industry,city,state,website_url,source_url,evidence_url,evidence_note,researched_on,contact_name,contact_role,business_email,business_phone,contact_source_url,fit_score,fit_note,conflict_status,conflict_note,stage,next_owner,next_action,due_on,deal_value_cents,suppression_reason,last_change_note) on public.compass_sales_prospects to authenticated;
+grant insert (name,industry,city,state,website_url,source_url,evidence_url,evidence_note,researched_on,contact_name,contact_role,business_email,business_phone,contact_source_url,fit_score,fit_note,conflict_status,conflict_note,architect_status,architect_date,architect_summary,architect_result_url,architect_evidence_url,next_owner,next_action,due_on,deal_value_cents,last_change_note) on public.compass_sales_prospects to authenticated;
+grant update (name,industry,city,state,website_url,source_url,evidence_url,evidence_note,researched_on,contact_name,contact_role,business_email,business_phone,contact_source_url,fit_score,fit_note,conflict_status,conflict_note,architect_status,architect_date,architect_summary,architect_result_url,architect_evidence_url,stage,next_owner,next_action,due_on,deal_value_cents,suppression_reason,last_change_note) on public.compass_sales_prospects to authenticated;
 create policy "admin reads prospects" on public.compass_sales_prospects for select to authenticated using ((select public.is_team_admin()));
 create policy "admin records prospects" on public.compass_sales_prospects for insert to authenticated with check ((select public.is_team_admin()));
 create policy "admin changes prospects" on public.compass_sales_prospects for update to authenticated using ((select public.is_team_admin())) with check ((select public.is_team_admin()));
@@ -149,8 +158,14 @@ begin
   if auth.uid() is null or new.updated_by is distinct from auth.uid() then
     raise exception 'sales_actor_required' using errcode='42501';
   end if;
-  insert into public.compass_sales_history(prospect_id,revision,actor_id,recorded_at,from_stage,to_stage,change_note,snapshot)
+  insert into public.compass_sales_history(prospect_id,revision,actor_id,recorded_at,event_kind,from_stage,to_stage,change_note,snapshot)
   values (new.id,new.revision,new.updated_by,new.updated_at,
+    case when tg_op='INSERT' then 'intake'
+      when new.suppressed_at is distinct from old.suppressed_at then 'suppression'
+      when (new.architect_status,new.architect_date,new.architect_summary,new.architect_result_url,new.architect_evidence_url)
+        is distinct from (old.architect_status,old.architect_date,old.architect_summary,old.architect_result_url,old.architect_evidence_url) then 'architect_audit'
+      when new.stage is distinct from old.stage then 'stage_change'
+      else 'prospect_update' end,
     case when tg_op='UPDATE' then old.stage else null end,new.stage,new.last_change_note,to_jsonb(new));
   return null;
 end $$;

@@ -132,7 +132,7 @@ try {
   await page.getByLabel("Stage",{exact:true}).selectOption("qualified");
   await page.getByLabel(/Change note/).fill("Attempt lacking score");
   await page.getByRole("button",{name:"Save update"}).click();
-  await page.getByRole("alert").getByText(/score of at least 80/).waitFor();
+  await page.getByRole("alert").filter({hasText:/score of at least 80/}).waitFor();
   assert.equal(sql("select revision from compass_sales_prospects where id='"+id+"'"),"1");
   await page.getByLabel(/Fit score \/ 100/).fill("91");
   await page.getByLabel(/Fit score reasoning/).fill("Synthetic fixture supports fit.");
@@ -144,19 +144,34 @@ try {
   await page.getByRole("button",{name:"Save update"}).click();
   await until(()=>sql("select stage || ':' || revision from compass_sales_prospects where id='"+id+"'")==="qualified:2","qualified persisted");
   await page.reload({waitUntil:"networkidle"});
+  await page.getByLabel("Architect audit status",{exact:true}).selectOption("ready_for_sales");
+  await page.getByLabel("Audit check date",{exact:true}).fill(sql("select (now() at time zone 'America/Chicago')::date"));
+  await page.getByLabel(/Architect audit summary/).fill("Synthetic footprint review and 90-day direction.");
+  await page.getByLabel(/Change note/).fill("Architect checked evidence; result link missing.");
+  await page.getByRole("button",{name:"Save update"}).click();
+  await page.getByRole("alert").filter({hasText:/Link the reviewed audit result/}).waitFor();
+  assert.equal(sql("select revision from compass_sales_prospects where id='"+id+"'"),"2");
+  await page.getByLabel(/Internal audit result/).fill("https://executive.example.test/tasks/audit");
+  await page.getByLabel(/Change note/).fill("Architect linked reviewed synthetic audit.");
+  await page.getByRole("button",{name:"Save update"}).click();
+  await until(()=>sql("select architect_status || ':' || revision from compass_sales_prospects where id='"+id+"'")==="ready_for_sales:3","Architect audit persisted");
+  await page.reload({waitUntil:"networkidle"});
+  assert.equal(await page.getByRole("link",{name:/Open internal audit result/}).getAttribute("href"),"https://executive.example.test/tasks/audit");
+  assert.equal(sql("select event_kind from compass_sales_history where prospect_id='"+id+"' and revision=3"),"architect_audit");
+  if(SHOTS) await page.screenshot({path:SHOTS+"/architect-audit.png",fullPage:true});
   await page.getByLabel("Stage",{exact:true}).selectOption("outreach_approved");
   await page.getByLabel(/Change note/).fill("Synthetic explicit approval record.");
   await page.getByRole("button",{name:"Save update"}).click();
-  await until(()=>sql("select stage || ':' || revision from compass_sales_prospects where id='"+id+"'")==="outreach_approved:3","approval recorded");
+  await until(()=>sql("select stage || ':' || revision from compass_sales_prospects where id='"+id+"'")==="outreach_approved:4","approval recorded");
   await page.reload({waitUntil:"networkidle"});
   await page.getByLabel(/Do not contact \/ opt-out reason/).fill("Synthetic opt-out");
   await page.getByLabel(/Change note/).fill("Received verified opt-out.");
   await page.getByRole("button",{name:"Save update"}).click();
-  await until(()=>sql("select stage || ':' || revision from compass_sales_prospects where id='"+id+"'")==="lost:4","suppression recorded");
+  await until(()=>sql("select stage || ':' || revision from compass_sales_prospects where id='"+id+"'")==="lost:5","suppression recorded");
   await page.reload({waitUntil:"networkidle"});
   await page.getByText(/This suppression cannot be removed/).waitFor();
   assert.deepEqual(await page.getByLabel("Stage",{exact:true}).locator("option").allTextContents(),["Lost"]);
-  assert.equal(sql("select count(*) from compass_sales_history where prospect_id='"+id+"'"),"4");
+  assert.equal(sql("select count(*) from compass_sales_history where prospect_id='"+id+"'"),"5");
   await page.goto(base+"/sales?stage=lost",{waitUntil:"networkidle"});
   assert.ok(await page.getByRole("link",{name:/Example Valley HVAC/}).isVisible());
   if(SHOTS) await page.screenshot({path:SHOTS+"/sales-desktop.png",fullPage:true});
@@ -175,7 +190,7 @@ try {
   await page.getByLabel(/Next action \(required/).fill("Verify fit");
   await page.getByLabel(/Intake note/).fill("Duplicate intake fixture.");
   await page.getByRole("button",{name:"Add prospect"}).click();
-  await page.getByRole("alert").getByText(/already recorded/).waitFor();
+  await page.getByRole("alert").filter({hasText:/already recorded/}).waitFor();
   assert.equal(sql("select count(*) from compass_sales_prospects"),"1");
 
   // Direct URLs and direct PostgREST cannot read or create agency data for a
@@ -206,7 +221,7 @@ try {
   await page.goto(base+"/sales/import",{waitUntil:"networkidle"});
   await page.getByLabel("Prospect JSON").fill(JSON.stringify([{...batchItem,name:"Would be new" },batchItem]));
   await page.getByRole("button",{name:"Add discovered prospects"}).click();
-  await page.getByRole("alert").getByText(/No partial batch was added/).waitFor();
+  await page.getByRole("alert").filter({hasText:/No partial batch was added/}).waitFor();
   assert.equal(sql("select count(*) from compass_sales_prospects"),"3");
   assert.equal(sql("select count(*) from compass_sales_prospects where name='Would be new'"),"0");
   assert.deepEqual(errors,[]);

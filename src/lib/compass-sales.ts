@@ -9,6 +9,11 @@ export const salesStageNames: Record<CompassSalesStage, string> = {
   proposal: "Proposal", won: "Won", lost: "Lost",
 };
 export type ConflictStatus = "unchecked" | "clear" | "blocked";
+export const architectStatuses = ["not_started","draft","ready_for_sales","needs_update"] as const;
+export type ArchitectStatus = (typeof architectStatuses)[number];
+export const architectStatusNames: Record<ArchitectStatus,string> = {
+  not_started:"Not started", draft:"Draft", ready_for_sales:"Ready for sales", needs_update:"Needs update",
+};
 
 export type CompassSalesWrite = {
   name: string; industry: string; city: string; state: string; website_url: string | null;
@@ -16,6 +21,8 @@ export type CompassSalesWrite = {
   contact_name: string | null; contact_role: string | null; business_email: string | null;
   business_phone: string | null; contact_source_url: string | null;
   fit_score: number | null; fit_note: string | null; conflict_status: ConflictStatus; conflict_note: string | null;
+  architect_status: ArchitectStatus; architect_date: string | null; architect_summary: string | null;
+  architect_result_url: string | null; architect_evidence_url: string | null;
   next_owner: string; next_action: string; due_on: string | null; deal_value_cents: number | null;
   last_change_note: string;
 };
@@ -66,6 +73,8 @@ export function readSalesForm(form: FormData, current?: CompassSalesProspect, to
   const stage = suppress ? (current?.stage === "won" ? "won" : "lost") : stageText;
   const conflict = text("conflict_status");
   if (conflict !== "unchecked" && conflict !== "clear" && conflict !== "blocked") return { error: "Choose a conflict screening status." };
+  const auditStatus=text("architect_status")||"not_started";
+  if(!architectStatuses.some(s=>s===auditStatus)) return {error:"Choose a valid Architect audit status."};
   const scored = text("fit_score");
   if (scored && (!/^\d{1,3}$/.test(scored) || Number(scored) > 100)) return { error: "Fit score must be 0–100, or leave unknown." };
   const amount = text("deal_value");
@@ -79,6 +88,9 @@ export function readSalesForm(form: FormData, current?: CompassSalesProspect, to
     business_email: optional("business_email"), business_phone: optional("business_phone"), contact_source_url: optional("contact_source_url"),
     fit_score: scored ? Number(scored) : null, fit_note: optional("fit_note"),
     conflict_status: conflict, conflict_note: optional("conflict_note"),
+    architect_status: auditStatus as ArchitectStatus, architect_date: optional("architect_date"),
+    architect_summary: optional("architect_summary"), architect_result_url: optional("architect_result_url"),
+    architect_evidence_url: optional("architect_evidence_url"),
     next_owner: text("next_owner"), next_action: suppress ? "" : text("next_action"),
     due_on: suppress ? null : optional("due_on"), deal_value_cents: cents, last_change_note: text("last_change_note"),
   };
@@ -89,6 +101,13 @@ export function readSalesForm(form: FormData, current?: CompassSalesProspect, to
   if (![row.name,row.city,row.state].every(v=>/[a-z0-9]/i.test(v))) return {error:"Enter a usable business identity and market."};
   if (!row.source_url || ![row.website_url,row.source_url,row.evidence_url,row.contact_source_url].every(validPublicUrl))
     return {error:"Provide a public http(s) source and valid public links, without credentials."};
+  if ([row.architect_result_url,row.architect_evidence_url].some(url=>url && (!url.startsWith("https://")||!validPublicUrl(url)))) return {error:"Architect evidence and result links must be authorized HTTPS URLs."};
+  const auditDetails=[row.architect_summary,row.architect_date,row.architect_result_url,row.architect_evidence_url];
+  if(row.architect_status==="not_started"&&auditDetails.some(Boolean)) return {error:"Choose Draft or Ready for sales when saving an audit."};
+  if(row.architect_status!=="not_started"&&(!row.architect_summary||!row.architect_date||!day(row.architect_date)||row.architect_date>today))
+    return {error:"Architect audit needs a factual summary and valid check date."};
+  if(row.architect_status==="ready_for_sales"&&!row.architect_result_url) return {error:"Link the reviewed audit result before marking it ready for sales."};
+  if((row.architect_summary?.length??0)>4000) return {error:"Architect summary is too long; link the complete audit result."};
   if (!day(row.researched_on) || row.researched_on > today || (row.due_on && !day(row.due_on))) return {error:"Enter a valid research date (not in the future) and optional follow-up date."};
   if ([row.contact_name,row.contact_role,row.business_email,row.business_phone].some(Boolean) && !row.contact_source_url)
     return {error:"Published contact details need their public source URL."};

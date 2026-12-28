@@ -38,20 +38,25 @@ test("agency sales migration is admin only, deduplicated and append-only, with g
     await db.query(`update public.compass_sales_prospects set stage='qualified',fit_score=90,fit_note='Verified opportunity',
       conflict_status='clear',conflict_note='Screened',business_email='owner@example.test',contact_source_url='https://example.test/contact',
       last_change_note='Qualified with evidence' where id=$1`,[id]);
+    await assert.rejects(db.query("update public.compass_sales_prospects set architect_status='ready_for_sales',architect_date=current_date,architect_summary='Audit direction',last_change_note='Missing result' where id=$1",[id]),{code:"23514"});
+    await db.query("update public.compass_sales_prospects set architect_status='ready_for_sales',architect_date=current_date,architect_summary='Audit direction',architect_result_url='https://executive.example.test/tasks/audit',last_change_note='Verified audit result' where id=$1",[id]);
     await db.query("update public.compass_sales_prospects set stage='outreach_approved',last_change_note='Explicitly recorded approval' where id=$1",[id]);
     await db.query("update public.compass_sales_prospects set stage='contacted',last_change_note='Actual manual contact recorded' where id=$1",[id]);
     await db.query("update public.compass_sales_prospects set suppression_reason='Opt out',last_change_note='Received opt out' where id=$1",[id]);
     row=(await db.query("select stage,revision,suppression_reason,suppressed_at,next_action from public.compass_sales_prospects where id=$1",[id])).rows[0];
     assert.equal(row.stage,"lost");
-    assert.equal(row.revision,5);
+    assert.equal(row.revision,6);
     assert.equal(row.next_action,"");
     assert.ok(row.suppressed_at);
     await assert.rejects(db.query("update public.compass_sales_prospects set suppression_reason=null,last_change_note='Clear' where id=$1",[id]),{code:"23514"});
     await assert.rejects(db.query("update public.compass_sales_prospects set stage='qualified',last_change_note='Reopen' where id=$1",[id]),{code:"23514"});
     await assert.rejects(db.query("update public.compass_sales_prospects set created_by=$1 where id=$2",[actor,id]),{code:"42501"});
-    const h=(await db.query("select actor_id,revision,to_stage from public.compass_sales_history where prospect_id=$1 order by revision",[id])).rows;
-    assert.deepEqual(h.map(x=>x.to_stage),["discovered","qualified","outreach_approved","contacted","lost"]);
+    const h=(await db.query("select actor_id,revision,event_kind,to_stage from public.compass_sales_history where prospect_id=$1 order by revision",[id])).rows;
+    assert.deepEqual(h.map(x=>x.to_stage),["discovered","qualified","qualified","outreach_approved","contacted","lost"]);
     assert.ok(h.every(x=>x.actor_id===actor));
+    assert.equal(h[2].event_kind,"architect_audit");
+    const audit=(await db.query("select snapshot->>'architect_result_url' as link from public.compass_sales_history where prospect_id=$1 and event_kind='architect_audit'",[id])).rows[0];
+    assert.equal(audit.link,"https://executive.example.test/tasks/audit");
     await assert.rejects(db.query("delete from public.compass_sales_history where prospect_id=$1",[id]),{code:"42501"});
     await assert.rejects(db.query("insert into public.compass_sales_history(prospect_id,revision,actor_id,to_stage,change_note,snapshot) values ($1,99,$2,'won','Fabricated','{}')",[id,actor]),{code:"42501"});
     await db.exec("set test.admin='no'");

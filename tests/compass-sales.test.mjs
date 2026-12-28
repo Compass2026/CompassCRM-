@@ -56,3 +56,12 @@ test("bounded daily batch accepts only sourced discoveries, never stages or fabr
   assert.ok("error" in readSalesBatch(JSON.stringify(Array(21).fill(row)),"2026-12-28"));
   assert.ok("error" in readSalesBatch(JSON.stringify([row,{...row,source_url:""}]),"2026-12-28"));
 });
+
+test("Architect audit requires factual check date, summary and internal result link; stage is independent",()=>{
+  const current={...readSalesForm(form(),undefined,"2026-12-28").row,stage:"discovered"};
+  const audit={stage:"discovered",architect_status:"ready_for_sales",architect_summary:"Verified evidence and 90-day direction",architect_date:"2026-12-28",last_change_note:"Architect reviewed"};
+  assert.ok("error" in readSalesForm(form(audit),current,"2026-12-28"));
+  const result=readSalesForm(form({...audit,architect_result_url:"https://executive.example.test/tasks/audit"}),current,"2026-12-28");
+  assert.equal(result.row.architect_status,"ready_for_sales");
+  assert.equal(result.stage,"discovered");
+});

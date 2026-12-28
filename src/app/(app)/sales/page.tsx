@@ -1,7 +1,7 @@
 
 import Link from "next/link";
 import { salesAdminClient } from "@/lib/compass-sales-server";
-import { isSalesStage, salesStages, salesStageNames, salesStageColors, money } from "@/lib/compass-sales";
+import { isSalesStage, salesStages, salesStageNames, salesStageColors, architectStatusNames, money } from "@/lib/compass-sales";
 
 export const dynamic = "force-dynamic";
 const pageSize=50;
@@ -16,7 +16,7 @@ export default async function CompassSalesPage({searchParams}:{
   // Search uses a single bounded filter, not PostgREST's free-form OR syntax.
   const term=(filters.q??"").trim().slice(0,100).replace(/[%_*\\]/g,"");
   const page=Math.max(1,Math.min(10000,Number.parseInt(filters.page??"1",10)||1));
-  let query=db.from("compass_sales_prospects").select("id,name,industry,city,state,stage,fit_score,conflict_status,next_owner,next_action,due_on,suppressed_at,deal_value_cents",{count:"exact"});
+  let query=db.from("compass_sales_prospects").select("id,name,industry,city,state,stage,fit_score,conflict_status,architect_status,next_owner,next_action,due_on,suppressed_at,deal_value_cents",{count:"exact"});
   if(stage)query=query.eq("stage",stage);
   if(term)query=query.ilike("name","%"+term+"%");
   const [result,stageCounts]=await Promise.all([
@@ -71,6 +71,7 @@ export default async function CompassSalesPage({searchParams}:{
             </div>
             <h3 className="mt-3 break-words text-lg font-bold text-navy-900">{p.name}</h3>
             <p className="mt-1 break-words text-sm text-muted-foreground">{p.industry} · {p.city}, {p.state}</p>
+            <p className={"mt-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold "+(p.architect_status==="ready_for_sales"?"bg-violet-100 text-violet-950":"bg-slate-100 text-slate-700")}>Architect: {architectStatusNames[p.architect_status]}</p>
             {p.suppressed_at?<p className="mt-3 text-xs font-semibold text-red-800">Do not contact</p>:
               p.conflict_status!=="clear"?<p className="mt-3 text-xs font-semibold text-amber-800">{p.conflict_status==="blocked"?"Conflict blocked":"Conflict not checked"}</p>:null}
             <div className="mt-3 border-t pt-3">
