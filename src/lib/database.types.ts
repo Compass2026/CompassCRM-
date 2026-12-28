@@ -1,3 +1,4 @@
+import type { CompassSalesProspect, CompassSalesWrite, CompassSalesStage } from "./compass-sales";
 import type { BusinessProfileAccess } from "./business-profiles";
 import type { GrowthRanking } from "./growth-rankings";
 import type { RolloutReview, RolloutWrite } from "./agency-rollout";
@@ -22,6 +23,18 @@ export type Database = {
   }
   public: {
     Tables: {
+      compass_sales_prospects: {
+        Row: CompassSalesProspect
+        Insert: CompassSalesWrite
+        Update: Partial<CompassSalesWrite> & { stage?: CompassSalesStage; suppression_reason?: string | null }
+        Relationships: []
+      }
+      compass_sales_history: {
+        Row: { prospect_id: string; revision: number; actor_id: string; recorded_at: string; event_kind: "intake" | "architect_audit" | "stage_change" | "suppression" | "prospect_update"; from_stage: CompassSalesStage | null; to_stage: CompassSalesStage; change_note: string; snapshot: Json }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       client_authority_packages: {
         Row: {
           client_id: string
