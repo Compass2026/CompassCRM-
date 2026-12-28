@@ -15,7 +15,7 @@ type RoleGroup = {
   id: string;
   description: string;
   color: "sky" | "indigo" | "emerald" | "amber";
-  roles: { name: string; role: string; summary: string }[];
+  roles: { name: string; role: string; summary: string; headingId: string }[];
 };
 
 const groups: RoleGroup[] = [
@@ -27,21 +27,25 @@ const groups: RoleGroup[] = [
     "roles": [
       {
         "name": "Tyson",
+        "headingId": "h.unjjyf439lw3",
         "role": "Chief of Staff",
         "summary": "coordinates all specialists, priorities, decisions and verified results."
       },
       {
         "name": "Scout",
+        "headingId": "h.gkikmfac8hsz",
         "role": "Sales & Prospecting",
         "summary": "discovers, screens and tracks new Compass opportunities."
       },
       {
         "name": "Architect",
+        "headingId": "h.9hl8i32uh8de",
         "role": "Digital Footprint & Brand Strategy",
         "summary": "audits prospects, develops sales direction and brand boards."
       },
       {
         "name": "Harbor",
+        "headingId": "h.q1mzuu329qpj",
         "role": "Onboarding & Account Operations",
         "summary": "establishes Day Zero benchmarks, access and a working client launch."
       }
@@ -55,31 +59,37 @@ const groups: RoleGroup[] = [
     "roles": [
       {
         "name": "Navigator",
+        "headingId": "h.gudwffvyj4nk",
         "role": "Growth Strategy",
         "summary": "drives quarterly direction, monthly campaigns and industry research."
       },
       {
         "name": "Forge",
+        "headingId": "h.ipf0qipaqr9a",
         "role": "Website Growth & Platform Engineering",
         "summary": "builds new websites to Compass standards, improves client sites and develops internal platforms."
       },
       {
         "name": "Beacon",
+        "headingId": "h.dhb5qfx05yaz",
         "role": "SEO & AI Search",
         "summary": "manages keywords, local visibility, citations and blogs."
       },
       {
         "name": "Pulse",
+        "headingId": "h.a8wnwb243uo7",
         "role": "Organic Social & GBP",
         "summary": "creates, schedules and verifies branded posts and Reels."
       },
       {
         "name": "Vector",
+        "headingId": "h.rba3bsppyu56",
         "role": "Paid Media",
         "summary": "plans and optimizes Google, LSA, Meta and other approved ads."
       },
       {
         "name": "Relay",
+        "headingId": "h.1gexs5ack3cx",
         "role": "Lead Management",
         "summary": "captures and reconciles client inquiries, follow-ups and outcomes."
       }
@@ -93,21 +103,25 @@ const groups: RoleGroup[] = [
     "roles": [
       {
         "name": "Bridge",
+        "headingId": "h.su9s3vtrj6kz",
         "role": "Client Success & Reporting",
         "summary": "owns relationships, updates and performance reporting."
       },
       {
         "name": "Sentinel",
+        "headingId": "h.dp42nllxjzjw",
         "role": "Quality, Security & Audit",
         "summary": "independently verifies standards, releases and safeguards."
       },
       {
         "name": "Horizon",
+        "headingId": "h.a154kpxvdzj",
         "role": "Continuous Improvement",
         "summary": "scouts emerging changes and recommends practical integrations."
       },
       {
         "name": "Scribe",
+        "headingId": "h.k5x7xa44fujx",
         "role": "Agent of Record",
         "summary": "maintains decisions, SOPs, process documentation and video handoffs."
       }
@@ -121,16 +135,19 @@ const groups: RoleGroup[] = [
     "roles": [
       {
         "name": "Anchor",
+        "headingId": "h.khsylvh04er6",
         "role": "Personal Executive Assistant",
         "summary": "keeps priorities, routines, calendar, relationships and birthdays on track."
       },
       {
         "name": "Steward",
+        "headingId": "h.hmc6o9k6apme",
         "role": "Found It Client Success",
         "summary": "manages Found It communications and responsibilities separately."
       },
       {
         "name": "Coach",
+        "headingId": "h.kyhfsj7jog5r",
         "role": "Personal Trainer",
         "summary": "supports personal fitness, nutrition, recovery and accountability."
       }
@@ -183,7 +200,7 @@ export default async function CompassCommandPage() {
 
       <div className="rounded-xl border border-border bg-card p-4 text-sm leading-relaxed text-muted-foreground">
         <strong className="text-foreground">One source of truth:</strong> the cards below are short role summaries, not live status, assignments, permissions or independent agent activity.
-        For the full and latest responsibilities, choose a role’s master-roster link and find its named heading in Google Docs. No copies of the detailed directives are maintained here.
+        For the full and latest responsibilities, each role links to its verified heading in Google Docs. The master-roster button remains available for all sections. No copies of the detailed directives are maintained here.
         Existing approval boundaries still apply.
       </div>
 
@@ -204,7 +221,7 @@ export default async function CompassCommandPage() {
                   </div>
                 </div>
                 <p className="mt-3 flex-1 text-sm leading-relaxed text-navy-900">{role.name} {role.summary}</p>
-                <a href={rosterUrl} target="_blank" rel="noopener noreferrer" className={button + " mt-4 border border-slate-300 bg-white hover:border-navy-600 focus-visible:ring-navy-900 " + tones[group.color].link} aria-label={"Read " + role.name + " in the master roster (opens Google Docs)"}>
+                <a href={rosterUrl + "#heading=" + role.headingId} target="_blank" rel="noopener noreferrer" className={button + " mt-4 border border-slate-300 bg-white hover:border-navy-600 focus-visible:ring-navy-900 " + tones[group.color].link} aria-label={"Read " + role.name + " in the master roster (opens Google Docs)"}>
                   Read full job description in Drive ↗
                 </a>
               </article>
