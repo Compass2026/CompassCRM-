@@ -62,6 +62,9 @@ test("known different page in permalink cannot be masked by valid account id", (
   assert.equal(verifiedNative(p.external_post_id,"https://www.facebook.com/1610957634379098/posts/123"),false);
   assert.equal(verifiedNative(p.external_post_id,"https://www.facebook.com/"+scope.pageId+"/posts/456"),false);
   assert.equal(verifiedNative("123","https://www.facebook.com/reel/123"),false);
+  assert.equal(verifiedNative(p.external_post_id,"https://www.facebook.com/"+p.external_post_id),true);
+  assert.equal(verifiedNative(p.external_post_id,"https://www.facebook.com/1610957634379098_123"),false);
+  assert.equal(verifiedNative(p.external_post_id,"https://www.facebook.com/"+scope.pageId+"_456"),false);
   assert.equal(mapSnapshot(p,providerId,response([{...row,platformPostUrl:"https://www.facebook.com/1610957634379098/posts/123"}]),new Date(snap)).status,"native_identity_mismatch");
 });
 test("only exact non-ad owned fresh target; never aggregate other destinations", ()=>{
