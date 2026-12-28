@@ -434,6 +434,49 @@ try {
     assert.ok(portal.url().endsWith("/portal/inquiries"));
   }
   ok("Connect pilot: dashboard, leads, pipeline, published links and lead inbox on mobile and desktop");
+  // Exercise the pilot server action, actual persisted data and mobile reminders.
+  await portal.setViewportSize({width:390,height:844});
+  await portal.goto(`${base}/portal/inquiries?lead=${first.inquiry_id}`,{waitUntil:"networkidle"});
+  const follow=portal.getByRole("region",{name:"Lead follow-up",exact:true});
+  const activity=portal.getByRole("region",{name:"Lead activity"});
+  const pilotNav=portal.getByRole("navigation",{name:"Compass Connect"});
+  await follow.getByLabel("Next step").fill("Confirm training dates");
+  await follow.getByLabel("Due date (Central)").fill("2024-06-20");
+  await follow.getByRole("button",{name:"Schedule follow-up"}).click();
+  await follow.getByRole("button",{name:"Reschedule"}).waitFor();
+  await portal.reload({waitUntil:"networkidle"});
+  assert.equal(await follow.getByLabel("Next step").inputValue(),"Confirm training dates");
+  await activity.getByText("Follow-up scheduled",{exact:true}).waitFor();
+  await follow.getByLabel("Due date (Central)").fill("2024-06-21");
+  await follow.getByRole("button",{name:"Reschedule"}).click();
+  await activity.getByText("Follow-up rescheduled",{exact:true}).waitFor();
+  await pilotNav.getByText("Dashboard").click();
+  const queue=portal.getByRole("region",{name:"Scheduled follow-ups"});
+  await queue.getByText("1 overdue",{exact:true}).waitFor();
+  await queue.getByText("Confirm training dates").click();
+  await follow.getByRole("button",{name:"Mark complete"}).click();
+  await activity.getByText("Follow-up completed",{exact:true}).waitFor();
+  await portal.reload({waitUntil:"networkidle"});
+  await follow.getByRole("button",{name:"Schedule follow-up"}).waitFor();
+  await pilotNav.getByText("Dashboard").click();
+  await queue.getByText("Follow-ups (0)",{exact:true}).waitFor();
+  ok("Connect persists scheduling, rescheduling, completion, activity and dashboard state");
+
+  // Add old rows only inside the disposable database, with no intake calls.
+  sql(`insert into inquiries(client_id,source_id,submission_id,name,message,submitted_at,received_at,payload_sha256)
+    select client_id,id,'old-test-'||n,'Archive contact '||n,'Past request',
+      '2020-01-01'::date-n,'2020-01-01'::date-n,repeat('0',64)
+    from inquiry_sources cross join generate_series(1,205) n where source_key='sandbox-a-website'`);
+  await portal.goto(`${base}/portal/inquiries`,{waitUntil:"networkidle"});
+  await pilotNav.getByText("Leads").click();
+  const pages=portal.getByRole("navigation",{name:"Lead pages"});
+  await pages.getByRole("button",{name:"Next"}).click();
+  await pages.getByText("2 of 9").waitFor();
+  await portal.getByLabel("Search leads").fill("Archive contact 205");
+  await portal.getByRole("link",{name:/Archive contact 205/}).click();
+  await portal.getByRole("heading",{name:"Archive contact 205",exact:true}).waitFor();
+  assert.equal(await activity.getByText("Follow-up completed",{exact:true}).count(),0);
+  ok("Connect opens a matching record older than the latest 200 without leaking another lead's history");
   assert.equal(twilio.sent.length, 0, "no text was sent");
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);

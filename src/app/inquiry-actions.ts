@@ -60,3 +60,28 @@ export async function addInquiryNoteAction(inquiryId: string, path: string, _pre
   if (error) return { ok: false, message: refusalText(error.message) };
   return { ok: true, message: "Note added." };
 }
+
+export async function saveConnectFollowup(
+  inquiryId: string, revision: number, _previous: InquiryActionState, form: FormData,
+): Promise<InquiryActionState> {
+  const action = String(form.get("action"));
+  if (!isUuid(inquiryId) || !Number.isSafeInteger(revision) || revision < 0 ||
+      !["scheduled", "rescheduled", "completed"].includes(action))
+    return { ok: false, message: "Invalid follow-up." };
+  const task = String(form.get("task") ?? "").trim();
+  const due = String(form.get("due") ?? "");
+  const done = action === "completed";
+  if (!done && (!task || task.length > 160 || !/^\d{4}-\d{2}-\d{2}$/.test(due)))
+    return { ok: false, message: "Enter a next step and a due date." };
+  const supabase = await signedIn();
+  if (!supabase) return { ok: false, message: SIGNED_OUT };
+  const { error } = await supabase.rpc("crm_connect_followup", {
+    p_inquiry: inquiryId, p_revision: revision, p_action: action,
+    p_due: done ? null : due, p_task: done ? null : task,
+  });
+  if (error) return { ok: false, message: error.code === "40001" || error.code === "23505"
+    ? "This follow-up changed. Refresh before editing again."
+    : "Could not save. Check the due date and refresh the lead." };
+  refresh("/portal/inquiries");
+  return { ok: true, message: done ? "Follow-up completed." : "Follow-up saved." };
+}

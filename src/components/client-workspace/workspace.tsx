@@ -33,6 +33,8 @@ import { MailboxConnection, MailboxThread } from "./mailbox";
 import { LeadText, WorkspacePhone, LeadCalls } from "./phone";
 import { monthKey, monthLabel, monthRows, type Article } from "@/lib/compass-connect";
 import { ConnectDashboard, ConnectMarketing, ConnectNav, type ConnectTab } from "./connect";
+import { pageOf, repeatIds } from "@/lib/connect-followups";
+import { FollowupQueue, FollowupEditor, LeadHistory } from "./followups";
 import { LeadPipeline } from "./pipeline";
 
 type Props = {
@@ -73,6 +75,13 @@ export function ClientWorkspace({
   const connect = articles !== null && !preview;
   const [period, setPeriod] = useState(() => monthKey(now));
   const [filterMonth, setFilterMonth] = useState("");
+  const [pageNumber, setPageNumber] = useState(1);
+  const [repeatOnly, setRepeatOnly] = useState(false);
+  const repeats = useMemo(() => repeatIds(rows), [rows]);
+  function resetList() {
+    setPageNumber(1);
+    setRepeatOnly(false);
+  }
   const [view, setView] = useState<ConnectTab | "inbox">(
     openLead ? "leads" : "dashboard",
   );
@@ -84,6 +93,7 @@ export function ClientWorkspace({
   const [channel, setChannel] = useState<"email" | "sms">("email");
   const summary = useMemo(() => workspaceSummary(rows, now), [rows, now]);
   function browse(nextStatus: string, month = "") {
+    resetList();
     setFilterMonth(month);
     setRecentOnly(false);
     setStatus(nextStatus);
@@ -91,7 +101,7 @@ export function ClientWorkspace({
     setQuery("");
     setView("leads");
   }
-  const visible = useMemo(
+  const matches = useMemo(
     () =>
       filterWorkspace(filterMonth ? monthRows(rows, filterMonth, now) : rows, query, status, website).filter(
         (row) =>
@@ -101,9 +111,11 @@ export function ClientWorkspace({
       ),
     [rows, query, status, website, recentOnly, now, filterMonth],
   );
+  const visible = connect && repeatOnly ? matches.filter(row => repeats.has(row.id)) : matches;
+  const {page,last,items} = pageOf(visible,pageNumber);
   const limited = total != null && total > rows.length;
   const leadLink = (id: string) => `${basePath}?lead=${encodeURIComponent(id)}`;
-  const filtered = !!(filterMonth || status || query || website);
+  const filtered = !!(repeatOnly || filterMonth || status || query || website);
   const showDetail = openLead && (!filtered || visible.some(row => row.id === current?.id));
   const selected = !connect || showDetail ? current : null;
   const phone = selected && telHref(selected.phone_e164, selected.phone);
@@ -272,8 +284,11 @@ export function ClientWorkspace({
           )}
 
           {connect && view === "dashboard" && !error && (
+            <>
+            <FollowupQueue rows={rows} now={now} leadLink={leadLink} onOpen={() => browse("")} />
             <ConnectDashboard rows={rows} now={now} total={total ?? rows.length} leadLink={leadLink}
               browse={browse} month={period} setMonth={setPeriod} onOpen={() => browse("")} />
+            </>
           )}
           {connect && view === "marketing" && <ConnectMarketing articles={articles} />}
           {((!connect && view === "dashboard") || view === "pipeline") && (
@@ -283,6 +298,7 @@ export function ClientWorkspace({
               board={view === "pipeline"}
               unavailable={!!error}
               onStage={(stage) => {
+                resetList();
                 setFilterMonth("");
                 setStatus(stage);
                 setQuery("");
@@ -291,6 +307,7 @@ export function ClientWorkspace({
                 setView("leads");
               }}
               onOpen={() => {
+                resetList();
                 setFilterMonth("");
                 setStatus("");
                 setQuery("");
@@ -467,7 +484,7 @@ export function ClientWorkspace({
                 </p>
               </div>
               <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600">
-                {visible.length} shown
+                {visible.length} {connect ? "matching" : "shown"}
               </span>
             </div>
             <div className="flex flex-wrap gap-2 border-b border-slate-200 bg-slate-50/60 p-3">
@@ -476,13 +493,18 @@ export function ClientWorkspace({
                 <span className="sr-only">Search leads</span>
                 <input
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => { setPageNumber(1); setQuery(e.target.value); }}
                   placeholder="Search name, email, phone or request"
                   className="h-10 w-full min-w-0 bg-transparent text-sm outline-none"
                 />
               </label>
+              {connect && <button type="button" aria-pressed={repeatOnly}
+                onClick={() => { setPageNumber(1); setRepeatOnly(!repeatOnly); }}
+                className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs aria-pressed:bg-blue-100">
+                Repeat contacts ({repeats.size})
+              </button>}
               {filterMonth && (
-                <button type="button" onClick={() => setFilterMonth("")}
+                <button type="button" onClick={() => { setFilterMonth(""); setPageNumber(1); }}
                   className="min-h-10 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs text-blue-800">
                   {monthLabel(filterMonth)} ×
                 </button>
@@ -501,7 +523,7 @@ export function ClientWorkspace({
                 <select
                   className="h-10 max-w-full rounded-lg border border-slate-200 bg-white px-3 text-xs"
                   value={status}
-                  onChange={(e) => setStatus(e.target.value)}
+                  onChange={(e) => { setPageNumber(1); setStatus(e.target.value); }}
                 >
                   <option value="">All statuses</option>
                   <option value="new">New</option>
@@ -514,7 +536,7 @@ export function ClientWorkspace({
                 <select
                   className="h-10 max-w-64 rounded-lg border border-slate-200 bg-white px-3 text-xs"
                   value={website}
-                  onChange={(e) => setWebsite(e.target.value)}
+                  onChange={(e) => { setPageNumber(1); setWebsite(e.target.value); }}
                 >
                   <option value="">All websites</option>
                   {Object.keys(summary.websites).map((host) => (
@@ -524,9 +546,9 @@ export function ClientWorkspace({
               </label>
             </div>
             <div className="grid xl:grid-cols-[minmax(250px,.8fr)_minmax(0,1.2fr)]">
-              <div className="max-h-[680px] overflow-auto border-b border-slate-200 xl:border-r xl:border-b-0">
+              <div key={page} className="max-h-[680px] overflow-auto border-b border-slate-200 xl:border-r xl:border-b-0">
                 <ul className="divide-y divide-slate-100">
-                  {visible.map((row) => (
+                  {(connect ? items : visible).map((row) => (
                     <li key={row.id}>
                       <Link
                         href={leadLink(row.id)}
@@ -566,6 +588,11 @@ export function ClientWorkspace({
                     </li>
                   ))}
                 </ul>
+                {connect && last > 1 && <nav aria-label="Lead pages" className="sticky bottom-0 flex items-center justify-between border-t border-slate-200 bg-white px-3 py-1 text-sm">
+                  <button type="button" className="min-h-11 px-2 disabled:opacity-40" disabled={page===1} onClick={()=>setPageNumber(page-1)}>Previous</button>
+                  <span aria-live="polite">{page} of {last}</span>
+                  <button type="button" className="min-h-11 px-2 disabled:opacity-40" disabled={page===last} onClick={()=>setPageNumber(page+1)}>Next</button>
+                </nav>}
                 {!visible.length && (
                   <p className="p-8 text-center text-sm text-slate-500">
                     {rows.length
@@ -609,6 +636,10 @@ export function ClientWorkspace({
                       </a>
                     )}
                   </div>
+                  {connect && repeats.has(selected.id) && <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                    Another inquiry shares this email or phone. Review the requests before treating them as duplicates.
+                  </p>}
+                  {connect && <FollowupEditor key={selected.id + ":" + (selected.connect_followup?.revision ?? 0)} lead={selected} now={now} />}
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <p className={smallLabel}>{connect ? "Original inquiry" : "Original website inquiry"}</p>
                     <p className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
@@ -675,7 +706,7 @@ export function ClientWorkspace({
                   />
                   <details className="mt-5 rounded-xl border border-slate-200 p-4">
                     <summary className="cursor-pointer text-sm font-semibold">
-                      Follow-up and internal notes
+                      {connect ? "Status and notes" : "Follow-up and internal notes"}
                     </summary>
                     <div className="mt-4 space-y-5">
                       <StatusControls
@@ -688,7 +719,7 @@ export function ClientWorkspace({
                         <StickyNote className="size-3.5" aria-hidden="true" />{" "}
                         Notes stay in the CRM and are not sent to the lead.
                       </p>
-                      {notes.map((note) => (
+                      {!connect && notes.map((note) => (
                         <article
                           key={note.id}
                           className="rounded-lg bg-slate-50 p-3"
@@ -706,7 +737,7 @@ export function ClientWorkspace({
                         inquiryId={selected.id}
                         path={basePath}
                       />
-                      <p className={smallLabel}>Activity</p>
+                      {!connect && <><p className={smallLabel}>Activity</p>
                       <ol className="space-y-2 border-l border-slate-200 pl-3">
                         {events.map((event) => (
                           <li key={event.id} className="text-xs text-slate-500">
@@ -721,9 +752,10 @@ export function ClientWorkspace({
                             </span>
                           </li>
                         ))}
-                      </ol>
+                      </ol></>}
                     </div>
                   </details>
+                  {connect && <LeadHistory lead={selected} notes={notes} events={events} />}
                 </div>
               ) : (
                 <div className="grid min-h-64 place-items-center p-8 text-center text-sm text-slate-500">
