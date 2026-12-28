@@ -118,3 +118,15 @@ test("Marketing counts each site once per shared date and only renders safe head
   assert.equal(estimatedReturn(23000,0,50),null);
   assert.deepEqual(estimatedReturn(24000,6000,50),{net:6000,percent:100});
 });
+
+test("Connect scopes each page link and never shows scheduled copy",()=>{
+  const at="2026-12-01T12:00:00Z";
+  const channel={name:"Training",platform:"facebook",page:"123456",state:"enabled",
+    posts:[{state:"published",at,url:"https://www.facebook.com/123456_987",format:"Photo"},
+      {state:"published",at,url:"https://www.facebook.com/999999_123",excerpt:"wrong page"},
+      {state:"scheduled",at:"2027-01-01T10:00:00Z",format:"Reel",excerpt:"unpublished"}]};
+  const model=marketingFeed({sites:[],channels:[channel]},Date.parse("2026-12-28"));
+  assert.equal(model.channels[0].posts.length,2);
+  assert.equal(model.channels[0].posts[1].format,"Reel");
+  assert.doesNotMatch(JSON.stringify(model),/wrong page|unpublished/);
+});
