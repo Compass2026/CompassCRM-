@@ -33,7 +33,7 @@ export function SalesEditor({readOnly=false,lead,rows,now}:{readOnly?:boolean;le
   const prior=stage==="won"&&rows.some(r=>r.id!==lead.id&&salesStage(r)==="won"&&(
     (lead.phone_e164&&lead.phone_e164===r.phone_e164)||
     (lead.email?.trim()&&lead.email.trim().toLowerCase()===r.email?.trim().toLowerCase())));
-  return <section aria-label="Lead sales" className={panel+" mt-4"}>
+  return <section aria-label="Lead sales" className={panel}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">Sales</h3>
       <SalesBadge row={lead}/>

@@ -447,6 +447,16 @@ try {
   assert.doesNotMatch(await team.getByRole("region",{name:"Website performance"}).innerText(), /keyword|ranking|organic top|maps top/i);
   await team.setViewportSize({width:390,height:844});
   await previewNav.getByText("Leads",{exact:false}).click();
+  await team.getByText("3 matching",{exact:true}).waitFor();
+  const repeats=team.getByRole("button",{name:/Repeat contacts/});
+  await repeats.click();
+  await team.getByText("2 matching",{exact:true}).waitFor();
+  await team.locator('a[href*="&tool=sms"]').first().click();
+  await team.getByRole("region",{name:"Original inquiry"}).waitFor();
+  assert.equal(await team.getByRole("button",{name:"Text message",exact:true}).getAttribute("aria-pressed"),"true");
+  await team.getByRole("link",{name:/Back to 2 leads/}).click();
+  await team.getByText("2 matching",{exact:true}).waitFor();
+  await repeats.click();
   await team.locator(`a[href="/workspace-preview/${CLIENT_A}?lead=${first.inquiry_id}"]`).first().click();
   await team.getByRole("heading",{name:"Inbox",exact:true}).waitFor();
   for (const name of ["Save source","Schedule follow-up"]) {
@@ -607,7 +617,7 @@ try {
   await pages.getByRole("button",{name:"Next"}).click();
   await pages.getByText("2 of 9").waitFor();
   await portal.getByLabel("Search leads").fill("Archive contact 205");
-  await portal.getByRole("link",{name:/Archive contact 205/}).click();
+  await portal.getByRole("link",{name:/^Archive contact 205/}).click();
   await portal.getByRole("heading",{name:"Archive contact 205",exact:true}).waitFor();
   assert.equal(await activity.getByText("Follow-up completed",{exact:true}).count(),0);
   ok("Connect opens a matching record older than the latest 200 without leaking another lead's history");

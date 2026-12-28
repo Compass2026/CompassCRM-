@@ -6,6 +6,7 @@ export const sources={
 };
 type Source=keyof typeof sources;
 export type SourceReview={
+  lastContact?: {at:string; method:"Email"|"Text"|"Call"} | null;
   route:string; revision:number; kind:"unreviewed"|"opportunity"|"linked"|"test";
   primary:string|null; source:Source|"auto"; evidence:"auto"|"reported"|"reviewed";
   mapped:Source[]|null;

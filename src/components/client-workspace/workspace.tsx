@@ -1,9 +1,11 @@
 "use client";
 
 import { primaryLead, route } from "@/lib/connect-sources";
-import { SourceEditor } from "./sources";
+import { useRouter, useSearchParams } from "next/navigation";
+import { LeadList, inStage } from "./lead-list";
+import { LeadRecord } from "./lead-record";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
@@ -36,11 +38,11 @@ import { LeadText, WorkspacePhone, LeadCalls } from "./phone";
 import { monthKey, monthLabel, monthRows, type Article } from "@/lib/compass-connect";
 import type { Marketing } from "@/lib/connect-marketing";
 import { ConnectDashboard, ConnectMarketing, ConnectNav, type ConnectTab } from "./connect";
-import { pageOf, repeatIds } from "@/lib/connect-followups";
+import { PAGE_SIZE, repeatIds } from "@/lib/connect-followups";
 import { ChannelHistory } from "./channel-history";
-import { FollowupEditor, LeadHistory } from "./followups";
-import { SalesEditor, SalesPipeline, SalesBadge } from "./sales";
-import { salesStage, stages, stageNames } from "@/lib/connect-sales";
+import { useToday } from "./followups";
+import { SalesPipeline } from "./sales";
+
 import { LeadPipeline } from "./pipeline";
 
 type Props = {
@@ -87,6 +89,30 @@ export function ClientWorkspace({
   preview = false,
 }: Props) {
   const connect = articles !== null;
+  const router = useRouter();
+  const tool = useSearchParams().get("tool");
+  const [dialFor,setDialFor] = useState("");
+  const today = useToday(now);
+  // Only refresh server-authorized data. Never infer a successful contact from a click.
+  useEffect(()=>{
+    if(!connect || preview) return;
+    const pending = new Set<ReturnType<typeof setTimeout>>();
+    function check(){
+      pending.forEach(clearTimeout);
+      pending.clear();
+      for(const delay of [300,4000,18000,60000]) pending.add(setTimeout(()=>router.refresh(),delay));
+    }
+    function resume(){ if(document.visibilityState==="visible") router.refresh(); }
+    document.addEventListener("visibilitychange",resume);
+    window.addEventListener("compass-contact-check",check);
+    window.addEventListener("compass-call-ended",check);
+    return ()=>{
+      pending.forEach(clearTimeout);
+      document.removeEventListener("visibilitychange",resume);
+      window.removeEventListener("compass-contact-check",check);
+      window.removeEventListener("compass-call-ended",check);
+    };
+  },[connect,preview,router]);
   const jobs = useMemo(()=>rows.filter(primaryLead),[rows]);
   const [period, setPeriod] = useState(() => monthKey(now));
   const [intake, setIntake] = useState("");
@@ -101,6 +127,12 @@ export function ClientWorkspace({
   const [view, setView] = useState<ConnectTab | "inbox">(
     openLead ? "leads" : "dashboard",
   );
+  // Preserve list filters when entering a record from a dashboard or pipeline link.
+  const [previousOpen,setPreviousOpen]=useState(openLead);
+  if (previousOpen!==openLead) {
+    setPreviousOpen(openLead);
+    if(connect && openLead) setView("leads");
+  }
   const [mailConnected, setMailConnected] = useState(false);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
@@ -118,25 +150,25 @@ export function ClientWorkspace({
     setQuery("");
     setView("leads");
   }
-  const matches = useMemo(
-    () =>
-      filterWorkspace(filterMonth ? monthRows(jobs, filterMonth, now) : connect && status ? jobs : rows, query, connect ? "" : status, website)
-        .filter(row=>!intake || route(row)===intake)
-        .filter(row=>!connect||!status||salesStage(row)===status).filter(
-        (row) =>
-          !recentOnly ||
-          (Date.parse(row.received_at) >= now - 7 * 86400000 &&
-            Date.parse(row.received_at) <= now),
-      ),
-    [rows, jobs, query, status, website, recentOnly, now, filterMonth, connect, intake],
-  );
-  const visible = connect && repeatOnly ? matches.filter(row => repeats.has(row.id)) : matches;
-  const {page,last,items} = pageOf(visible,pageNumber);
+  const candidates = useMemo(()=>filterWorkspace(
+    filterMonth ? monthRows(jobs,filterMonth,now) : rows, query, connect ? "" : status, website
+  ).filter(row=>!intake || route(row)===intake).filter(row=>!recentOnly ||
+    (Date.parse(row.received_at)>=now-7*86400000 && Date.parse(row.received_at)<=now)),
+    [rows,jobs,query,status,website,recentOnly,now,filterMonth,connect,intake]);
+  const matches = connect ? candidates.filter(r=>inStage(r,status,today)) : candidates;
+  const visible = connect && repeatOnly ? matches.filter(row=>repeats.has(row.id)) : matches;
+  if (connect && status==="due") visible.sort((a,b)=>a.connect_followup!.due.localeCompare(b.connect_followup!.due));
+  function navigate(tab:ConnectTab) {
+    if(openLead) router.replace(basePath);
+    setDialFor("");
+    if(tab==="leads") browse("");
+    else setView(tab);
+  }
   const limited = total != null && total > rows.length;
   const leadLink = (id: string) => `${basePath}?lead=${encodeURIComponent(id)}`;
-  const filtered = !!(intake || repeatOnly || filterMonth || status || query || website);
-  const showDetail = openLead && (!filtered || visible.some(row => row.id === current?.id));
-  const selected = !connect || showDetail ? current : null;
+  const selected = !connect || openLead ? current : null;
+  const record = connect && view==="leads" && !!selected;
+  const callPanel = record && (tool==="call" || dialFor===selected?.id);
   const phone = selected && telHref(selected.phone_e164, selected.phone);
   const email = selected && mailtoHref(selected.email, businessName);
 
@@ -146,7 +178,7 @@ export function ClientWorkspace({
       data-client-workspace
     >
       {connect && <ConnectNav view={view === "inbox" ? "leads" : view} total={total ?? rows.length}
-        change={tab => tab === "leads" ? browse("") : setView(tab)} />}
+        change={navigate} />}
       <div className="flex min-h-[820px] flex-col lg:flex-row">
         {!connect && <aside className="flex shrink-0 flex-col bg-[#101d35] p-5 text-white lg:w-56 lg:p-6">
           <div className="flex items-center gap-3">
@@ -234,8 +266,7 @@ export function ClientWorkspace({
           aria-label="Workspace content"
           className="min-w-0 flex-1 p-4 sm:p-7 xl:p-9"
         >
-          {connect ? (
-            <header className="mb-5 flex flex-wrap items-center justify-between gap-2">
+          {connect ? (!record && <header className="mb-5 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className={smallLabel}>{businessName}</p>
                 <h1 className="mt-2 text-2xl font-semibold capitalize tracking-tight sm:text-3xl">{view}</h1>
@@ -276,21 +307,23 @@ export function ClientWorkspace({
               <strong>Read-only preview</strong> · Live client data. Calls, sending and edits are disabled.
             </p>
           )}
-          <div hidden={connect && (view !== "leads" || !selected)}>
+          <div hidden={connect}>
             <MailboxConnection
               clientId={clientId}
               onConnected={setMailConnected}
             />
           </div>
+          <div id="business-phone" className="scroll-mt-4">
           <PreviewControls preview={preview}>
             <WorkspacePhone readOnly={preview}
-              hideIdle={connect && (view !== "leads" || !selected)}
+              hideIdle={connect && !callPanel}
               clientId={clientId}
               inquiryId={!connect || view === "leads" ? selected?.id : undefined}
               leadName={!connect || view === "leads" ? selected?.name : undefined}
               leadPhone={!connect || view === "leads" ? selected?.phone_e164 : undefined}
             />
           </PreviewControls>
+          </div>
           {error && (
             <p
               role="alert"
@@ -491,7 +524,20 @@ export function ClientWorkspace({
             </>
           )}
 
-          {(connect ? view === "leads" : view !== "pipeline") && <section
+          {connect && view==="leads" && (selected ?
+            <LeadRecord key={selected.id} lead={selected} rows={rows} visible={visible} basePath={basePath}
+              leadLink={leadLink} preview={preview} notes={notes} events={events} now={now} connected={mailConnected}
+              stage={status} tool={tool} showPhone={()=>setDialFor(selected.id)} openPipeline={()=>navigate("pipeline")}
+              onStep={index=>setPageNumber(Math.floor(index/PAGE_SIZE)+1)}/> :
+            <LeadList candidates={candidates} matches={matches} visible={visible} repeats={repeats} today={today}
+              status={status} setStatus={value=>{resetList();setStatus(value);}}
+              intake={intake} setIntake={value=>{resetList();setIntake(value);}}
+              query={query} setQuery={value=>{setPageNumber(1);setQuery(value);}}
+              website={website} websites={Object.keys(summary.websites)} setWebsite={value=>{resetList();setWebsite(value);}}
+              month={filterMonth?monthLabel(filterMonth):""} clearMonth={()=>{resetList();setFilterMonth("");}}
+              repeatOnly={repeatOnly} toggle={()=>{setPageNumber(1);setRepeatOnly(!repeatOnly);}}
+              pageNumber={pageNumber} setPage={setPageNumber} reset={()=>browse("")} leadLink={leadLink}/>)}
+          {!connect && view !== "pipeline" && <section
             className={cn(panel, "overflow-hidden")}
             aria-label="Lead workspace"
           >
@@ -521,23 +567,6 @@ export function ClientWorkspace({
                   className="h-10 w-full min-w-0 bg-transparent text-sm outline-none"
                 />
               </label>
-              {connect && <button type="button" aria-pressed={repeatOnly}
-                onClick={() => { setPageNumber(1); setRepeatOnly(!repeatOnly); }}
-                className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs aria-pressed:bg-blue-100">
-                Repeat contacts ({repeats.size})
-              </button>}
-              {intake && (
-                <button type="button" onClick={() => { setIntake(""); setPageNumber(1); }}
-                  className="min-h-10 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs text-blue-800">
-                  {intake} ×
-                </button>
-              )}
-              {filterMonth && (
-                <button type="button" onClick={() => { setFilterMonth(""); setPageNumber(1); }}
-                  className="min-h-10 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs text-blue-800">
-                  {monthLabel(filterMonth)} ×
-                </button>
-              )}
               {recentOnly && (
                 <button
                   type="button"
@@ -555,10 +584,9 @@ export function ClientWorkspace({
                   onChange={(e) => { setPageNumber(1); setStatus(e.target.value); }}
                 >
                   <option value="">All statuses</option>
-                  {connect ? [...stages,"closed" as const].map(k=><option key={k} value={k}>{stageNames[k]}</option>) : <>
                   <option value="new">New</option>
                   <option value="contacted">Contacted</option>
-                  <option value="closed">Closed</option></>}
+                  <option value="closed">Closed</option>
                 </select>
               </label>
               <label>
@@ -576,9 +604,9 @@ export function ClientWorkspace({
               </label>
             </div>
             <div className="grid xl:grid-cols-[minmax(250px,.8fr)_minmax(0,1.2fr)]">
-              <div key={page} className="max-h-[680px] overflow-auto border-b border-slate-200 xl:border-r xl:border-b-0">
+              <div className="max-h-[680px] overflow-auto border-b border-slate-200 xl:border-r xl:border-b-0">
                 <ul className="divide-y divide-slate-100">
-                  {(connect ? items : visible).map((row) => (
+                  {visible.map((row) => (
                     <li key={row.id}>
                       <Link
                         href={leadLink(row.id)}
@@ -597,7 +625,7 @@ export function ClientWorkspace({
                           <span className="truncate text-sm font-semibold">
                             {row.name}
                           </span>
-                          {connect ? !primaryLead(row) ? <span className="text-xs">{row.connect_source?.kind==="test"?"Internal test":"Linked"}</span> : <SalesBadge row={row}/> : <StatusBadge status={row.status} />}
+                          <StatusBadge status={row.status} />
                         </div>
                         <p className="mt-1 truncate text-[11px] font-medium text-blue-700">
                           {inquiryWebsite(row.page_url)}
@@ -618,11 +646,6 @@ export function ClientWorkspace({
                     </li>
                   ))}
                 </ul>
-                {connect && last > 1 && <nav aria-label="Lead pages" className="sticky bottom-0 flex items-center justify-between border-t border-slate-200 bg-white px-3 py-1 text-sm">
-                  <button type="button" className="min-h-11 px-2 disabled:opacity-40" disabled={page===1} onClick={()=>setPageNumber(page-1)}>Previous</button>
-                  <span aria-live="polite">{page} of {last}</span>
-                  <button type="button" className="min-h-11 px-2 disabled:opacity-40" disabled={page===last} onClick={()=>setPageNumber(page+1)}>Next</button>
-                </nav>}
                 {!visible.length && (
                   <p className="p-8 text-center text-sm text-slate-500">
                     {rows.length
@@ -646,7 +669,7 @@ export function ClientWorkspace({
 
                   </div>
                   <div className="my-4 flex flex-wrap gap-2">
-                    {connect ? <SalesBadge row={selected}/> : <StatusBadge status={selected.status} />}
+                    <StatusBadge status={selected.status} />
                     {phone && (
                       <a
                         href={preview ? undefined : phone} aria-disabled={preview || undefined}
@@ -667,14 +690,6 @@ export function ClientWorkspace({
                       </a>
                     )}
                   </div>
-                  {connect && repeats.has(selected.id) && <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-                    Another inquiry shares this email or phone. Review the requests before treating them as duplicates.
-                  </p>}
-                  {connect && <PreviewControls preview={preview}>
-                  <SourceEditor readOnly={preview} key={selected.id+":"+(selected.connect_source?.revision??0)} lead={selected} rows={rows} leadLink={leadLink}/>
-                  {connect && primaryLead(selected) && <SalesEditor readOnly={preview} key={selected.id+":"+(selected.connect_sale?.revision??0)+":"+selected.status_changed_at} lead={selected} rows={rows} now={now}/>}
-                  {connect && <FollowupEditor readOnly={preview} key={selected.id + ":" + (selected.connect_followup?.revision ?? 0)} lead={selected} now={now} />}
-                  </PreviewControls>}
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <p className={smallLabel}>{connect ? "Original inquiry" : "Original website inquiry"}</p>
                     <p className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
@@ -684,7 +699,7 @@ export function ClientWorkspace({
                       Received {formatWhen(selected.received_at)}
                     </p>
                   </div>
-                  {connect && <h3 className="mt-5 font-semibold">Inbox</h3>}
+
                   <div className="mt-5 rounded-xl border border-slate-200">
                     <div
                       className="flex gap-1 border-b border-slate-200 p-2"
@@ -796,7 +811,7 @@ export function ClientWorkspace({
                       </ol></>}
                     </div>
                   </details>
-                  {connect && <LeadHistory lead={selected} notes={notes} events={events} />}
+
                 </div>
                 </ChannelHistory>
               ) : (
