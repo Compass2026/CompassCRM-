@@ -1,3 +1,4 @@
+import type { StrategyRevision, StrategyWrite } from "./growth-strategy";
 import type { CompassSalesProspect, CompassSalesWrite, CompassSalesStage } from "./compass-sales";
 import type { BusinessProfileAccess } from "./business-profiles";
 import type { GrowthRanking } from "./growth-rankings";
@@ -23,6 +24,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      client_growth_strategy_revisions: {
+        Row: StrategyRevision
+        Insert: StrategyWrite
+        Update: never
+        Relationships: []
+      }
       compass_sales_prospects: {
         Row: CompassSalesProspect
         Insert: CompassSalesWrite
