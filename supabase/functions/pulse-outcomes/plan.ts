@@ -39,7 +39,7 @@ export function pageInUrl(raw: unknown): string | null {
   try {
     const u = new URL(raw);
     if (u.protocol !== "https:" || !["www.facebook.com", "facebook.com", "m.facebook.com"].includes(u.hostname) || u.username || u.password || u.port) return null;
-    const path = u.pathname.match(/^\/(\d+)\/(?:posts|videos)\/\d+\/?$/);
+    const path = u.pathname.match(/^\/(\d+)\/(?:posts|videos)\/\d+\/?$/) ?? u.pathname.match(/^\/(\d+)_\d+\/?$/);
     const story = ["/story.php", "/permalink.php"].includes(u.pathname) && numericId(u.searchParams.get("story_fbid")) ? numericId(u.searchParams.get("id")) : null;
     return path?.[1] ?? story;
   } catch { return null; }
@@ -51,7 +51,7 @@ export function verifiedNative(id: unknown, url: unknown): boolean {
   try {
     const u = new URL(url);
     if (u.protocol !== "https:" || !["www.facebook.com", "facebook.com", "m.facebook.com"].includes(u.hostname) || u.username || u.password || u.port) return false;
-    const linkNative = u.pathname.match(/^\/\d+\/(?:posts|videos)\/(\d+)\/?$/)?.[1] ??
+    const linkNative = u.pathname.match(/^\/\d+\/(?:posts|videos)\/(\d+)\/?$/)?.[1] ?? u.pathname.match(/^\/\d+_(\d+)\/?$/)?.[1] ??
       (["/story.php", "/permalink.php"].includes(u.pathname) ? u.searchParams.get("story_fbid") : null);
     if (linkNative && linkNative !== id.split("_").pop()) return false;
   } catch { return false; }
