@@ -100,6 +100,31 @@ async function until(fn, label, tries = 60) {
   throw new Error(`timed out: ${label}`);
 }
 
+const orderedPipelineStages=["discovered","qualified","outreach_approved","contacted","responded","meeting_booked","proposal","won"];
+async function checkPipeline(page,stage,expected,hold=null) {
+  const pipeline=page.locator("[data-sales-pipeline]");
+  await pipeline.waitFor();
+  assert.deepEqual(await pipeline.locator("[data-pipeline-step]").evaluateAll(nodes=>nodes.map(n=>n.getAttribute("data-pipeline-step"))),orderedPipelineStages);
+  assert.deepEqual(await pipeline.locator("[data-pipeline-step]").evaluateAll(nodes=>nodes.map(n=>n.getAttribute("data-step-state"))),expected);
+  const marked=pipeline.locator('[aria-current="step"]');
+  assert.equal(await marked.count(),1,"exactly one current saved stage or alternative outcome");
+  if(stage==="lost") assert.equal(await marked.getAttribute("data-sales-pipeline-outcome"),"lost");
+  else assert.equal(await marked.getAttribute("data-pipeline-step"),stage);
+  assert.equal(await pipeline.getByRole("button").count(),0,"display only");
+  assert.equal(await pipeline.getByRole("link").count(),0,"no alternate stage-change path");
+  const holdNote=pipeline.locator("[data-sales-pipeline-hold]");
+  assert.equal(await holdNote.count(),hold?1:0);
+  if(hold) assert.match(await holdNote.innerText(),hold);
+  return pipeline;
+}
+const activeStates=stage=>{
+  const i=orderedPipelineStages.indexOf(stage);
+  return orderedPipelineStages.map((_,n)=>n<i?"complete":n===i?"current":"upcoming");
+};
+const lostStates=last=>{
+  const i=orderedPipelineStages.indexOf(last);
+  return orderedPipelineStages.map((_,n)=>n<i?"complete":n===i?"last-reached":"not-reached");
+};
 
 let browser;
 try {
@@ -168,11 +193,21 @@ try {
   const id=new URL(page.url()).pathname.split("/").pop();
   assert.equal(sql("select stage || ':' || revision from compass_sales_prospects where id='"+id+"'"),"discovered:1");
   assert.ok(await page.getByText("Prospect saved. No outreach was sent.").isVisible());
+  const discoveredPipeline=await checkPipeline(page,"discovered",activeStates("discovered"));
+  if(SHOTS) await discoveredPipeline.screenshot({path:SHOTS+"/pipeline-discovered-desktop.png"});
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"prospect detail does not overflow mobile");
+  assert.ok(await discoveredPipeline.evaluate(e=>e.scrollWidth<=e.clientWidth),"mobile stages wrap without clipping");
+  if(SHOTS) await discoveredPipeline.screenshot({path:SHOTS+"/pipeline-discovered-mobile.png"});
+  await page.setViewportSize({width:1280,height:900});
+  assert.equal(sql("select stage || ':' || revision from compass_sales_prospects where id='"+id+"'"),"discovered:1","viewing pipeline does not mutate record");
   await page.getByLabel("Stage",{exact:true}).selectOption("qualified");
+  await checkPipeline(page,"discovered",activeStates("discovered")); // unsaved choice cannot move the display
   await page.getByLabel(/Change note/).fill("Attempt lacking score");
   await page.getByRole("button",{name:"Save update"}).click();
   await page.getByRole("alert").filter({hasText:/score of at least 80/}).waitFor();
   assert.equal(sql("select revision from compass_sales_prospects where id='"+id+"'"),"1");
+  await checkPipeline(page,"discovered",activeStates("discovered"));
   await page.getByLabel(/Fit score \/ 100/).fill("91");
   await page.getByLabel(/Fit score reasoning/).fill("Synthetic fixture supports fit.");
   await page.getByLabel("Conflict screening",{exact:true}).selectOption("clear");
@@ -183,6 +218,8 @@ try {
   await page.getByRole("button",{name:"Save update"}).click();
   await until(()=>sql("select stage || ':' || revision from compass_sales_prospects where id='"+id+"'")==="qualified:2","qualified persisted");
   await page.reload({waitUntil:"networkidle"});
+  const qualifiedPipeline=await checkPipeline(page,"qualified",activeStates("qualified"));
+  if(SHOTS) await qualifiedPipeline.screenshot({path:SHOTS+"/pipeline-qualified-desktop.png"});
   await page.getByLabel("Architect audit status",{exact:true}).selectOption("ready_for_sales");
   await page.getByLabel("Audit check date",{exact:true}).fill(sql("select (now() at time zone 'America/Chicago')::date"));
   await page.getByLabel(/Architect audit summary/).fill("Synthetic footprint review and 90-day direction.");
@@ -207,6 +244,7 @@ try {
   await page.getByRole("button",{name:"Save update"}).click();
   await until(()=>sql("select stage || ':' || revision from compass_sales_prospects where id='"+id+"'")==="outreach_approved:4","approval recorded");
   await page.reload({waitUntil:"networkidle"});
+  await checkPipeline(page,"outreach_approved",activeStates("outreach_approved"));
   await page.getByLabel(/Do not contact \/ opt-out reason/).fill("Synthetic opt-out");
   await page.getByLabel(/Change note/).fill("Received verified opt-out.");
   await page.getByRole("button",{name:"Save update"}).click();
@@ -214,6 +252,12 @@ try {
   await page.reload({waitUntil:"networkidle"});
   await page.getByText(/This suppression cannot be removed/).waitFor();
   assert.deepEqual(await page.getByLabel("Stage",{exact:true}).locator("option").allTextContents(),["Lost"]);
+  const lostPipeline=await checkPipeline(page,"lost",lostStates("outreach_approved"),/Do not contact/);
+  assert.match(await lostPipeline.locator("[data-sales-pipeline-outcome]").innerText(),/Last recorded stage: Outreach approved/);
+  if(SHOTS) await lostPipeline.screenshot({path:SHOTS+"/pipeline-lost-suppressed.png"});
+  await page.goto(base+"/sales/"+id+"?hist=2",{waitUntil:"networkidle"});
+  await checkPipeline(page,"lost",lostStates("outreach_approved"),/Do not contact/);
+  assert.equal(sql("select stage || ':' || revision from compass_sales_prospects where id='"+id+"'"),"lost:5","history pagination does not infer or rewrite the loss stage");
   assert.equal(sql("select count(*) from compass_sales_history where prospect_id='"+id+"'"),"5");
   await page.goto(base+"/sales?stage=lost",{waitUntil:"networkidle"});
   assert.ok(await page.getByRole("link",{name:/Example Valley HVAC/}).isVisible());
@@ -279,9 +323,56 @@ try {
   await page.getByRole("alert").filter({hasText:/No partial batch was added/}).waitFor();
   assert.equal(sql("select count(*) from compass_sales_prospects"),"3");
   assert.equal(sql("select count(*) from compass_sales_prospects where name='Would be new'"),"0");
+
+  // Rehearse other real terminal and hold paths through the existing UI. These
+  // fictional records are in the throwaway replay; the stepper only reads.
+  const roofingId=sql("select id from compass_sales_prospects where name='Batch Roofing'");
+  const electricalId=sql("select id from compass_sales_prospects where name='Batch Electrical'");
+  await page.setViewportSize({width:1280,height:900});
+  await page.goto(base+"/sales/"+electricalId,{waitUntil:"networkidle"});
+  await checkPipeline(page,"discovered",activeStates("discovered"));
+  await page.getByLabel("Conflict screening",{exact:true}).selectOption("blocked");
+  await page.getByLabel(/Conflict check basis/).fill("Synthetic conflict fixture blocks outreach.");
+  await page.getByLabel(/Change note/).fill("Recorded a fictional conflict.");
+  await page.getByRole("button",{name:"Save update"}).click();
+  await until(()=>sql("select stage || ':' || revision from compass_sales_prospects where id='"+electricalId+"'")==="discovered:2","conflict hold saved");
+  await page.reload({waitUntil:"networkidle"});
+  const blocked=await checkPipeline(page,"discovered",activeStates("discovered"),/Conflict blocked/);
+  if(SHOTS) await blocked.screenshot({path:SHOTS+"/pipeline-conflict-hold.png"});
+  await page.getByLabel("Stage",{exact:true}).selectOption("lost");
+  await page.getByLabel(/Change note/).fill("Closed after synthetic conflict check.");
+  await page.getByRole("button",{name:"Save update"}).click();
+  await until(()=>sql("select stage || ':' || revision from compass_sales_prospects where id='"+electricalId+"'")==="lost:3","early loss recorded");
+  await page.reload({waitUntil:"networkidle"});
+  await checkPipeline(page,"lost",lostStates("discovered"),/Conflict blocked/);
+  await page.goto(base+"/sales/"+roofingId,{waitUntil:"networkidle"});
+  await checkPipeline(page,"discovered",activeStates("discovered"));
+  await page.getByLabel(/Fit score \/ 100/).fill("90");
+  await page.getByLabel(/Fit score reasoning/).fill("Synthetic completed qualification.");
+  await page.getByLabel("Conflict screening",{exact:true}).selectOption("clear");
+  await page.getByLabel(/Conflict check basis/).fill("Synthetic clearance only.");
+  await page.getByLabel("Business email",{exact:true}).fill("info@batch-roofing.example.test");
+  await page.getByLabel(/Public contact source/).fill("https://batch-roofing.example.test");
+  for(const next of orderedPipelineStages.slice(1)) {
+    await page.getByLabel("Stage",{exact:true}).selectOption(next);
+    await page.getByLabel(/Change note/).fill("Synthetic recorded stage: "+next);
+    await page.getByRole("button",{name:"Save update"}).click();
+    await until(()=>sql("select stage from compass_sales_prospects where id='"+roofingId+"'")===next,"fixture stage "+next);
+    await page.reload({waitUntil:"networkidle"});
+    await checkPipeline(page,next,activeStates(next));
+  }
+  const won=await checkPipeline(page,"won",activeStates("won"));
+  if(SHOTS) await won.screenshot({path:SHOTS+"/pipeline-won.png"});
+  await page.getByLabel(/Do not contact \/ opt-out reason/).fill("Synthetic post-win opt-out");
+  await page.getByLabel(/Change note/).fill("Recorded fictional post-win suppression.");
+  await page.getByRole("button",{name:"Save update"}).click();
+  await until(()=>sql("select stage || ':' || revision from compass_sales_prospects where id='"+roofingId+"'")==="won:9","post-win suppression preserves won");
+  await page.reload({waitUntil:"networkidle"});
+  await checkPipeline(page,"won",activeStates("won"),/Do not contact/);
+  assert.equal(sql("select stage || ':' || revision from compass_sales_prospects where id='"+roofingId+"'"),"won:9");
   assert.deepEqual(errors,[]);
   assert.deepEqual(unexpected,[]);
-  console.log("Compass Sales and Command entry-point browser checks passed: role directory, canonical links, responsive and admin isolation; sales intake, stage/evidence gate, source history, duplicate, and suppression.");
+  console.log("Compass Sales and Command entry-point browser checks passed: role directory, canonical links, responsive and admin isolation; sales intake, stage/evidence gate, read-only pipeline bubbles and terminal/hold paths, source history, duplicate, and suppression.");
 } catch (e) {
   console.error(logs); throw e;
 } finally {

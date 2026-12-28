@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { salesAdminClient } from "@/lib/compass-sales-server";
 import { centralDate,salesStageNames,salesStageColors,architectStatusNames,validPublicUrl } from "@/lib/compass-sales";
 import { SalesProspectForm } from "@/components/sales-prospect-form";
+import { SalesPipelineStepper } from "@/components/sales-pipeline-stepper";
 import { isUuid } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
@@ -17,15 +18,20 @@ export default async function SalesProspectPage({params,searchParams}:{
   if(!isUuid(id)) notFound();
   const flash=await searchParams;
   const historyPage=Math.max(1,Math.min(10000,Number.parseInt(flash.hist??"1",10)||1));
-  const [prospect,history,team]=await Promise.all([
+  const [prospect,history,team,firstLoss]=await Promise.all([
     db.from("compass_sales_prospects").select("*").eq("id",id).maybeSingle(),
     db.from("compass_sales_history").select("revision,actor_id,recorded_at,event_kind,from_stage,to_stage,change_note,snapshot",{count:"exact"})
       .eq("prospect_id",id).order("revision",{ascending:false}).range((historyPage-1)*25,historyPage*25-1),
     db.from("team_members").select("name,auth_user_id"),
+    // Loss is terminal and the first recorded transition identifies the last
+    // reached stage, even when other history is paginated or newer notes exist.
+    db.from("compass_sales_history").select("from_stage,revision").eq("prospect_id",id).eq("to_stage","lost")
+      .order("revision",{ascending:true}).limit(1).maybeSingle(),
   ]);
   if (prospect.error) return <p role="alert" className="surface p-4 text-red-700">Prospect could not be read. Refresh to retry.</p>;
   const p=prospect.data;
   if(!p) notFound();
+  const lastBeforeLoss=p.stage==="lost" && !firstLoss.error && firstLoss.data && firstLoss.data.revision<=p.revision ? firstLoss.data.from_stage : null;
   const names=new Map((team.data??[]).map(member=>[member.auth_user_id,member.name]));
   const source={href:p.website_url, label:"Website"};
   return <div className="space-y-5" data-wide-page>
@@ -39,6 +45,7 @@ export default async function SalesProspectPage({params,searchParams}:{
         {p.suppressed_at && <span className="rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-900">Do not contact</span>}
         {source.href && validPublicUrl(source.href) && <a href={source.href} target="_blank" rel="noreferrer" className="rounded-full border px-3 py-1 text-xs font-medium underline">{source.label}</a>}
       </div>
+      <SalesPipelineStepper stage={p.stage} lastBeforeLoss={lastBeforeLoss} conflictStatus={p.conflict_status} suppressed={Boolean(p.suppressed_at)}/>
     </header>
     {flash.saved==="1" && <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800">Prospect saved. No outreach was sent.</p>}
     <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
