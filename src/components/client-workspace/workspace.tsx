@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 import { MailboxConnection, MailboxThread } from "./mailbox";
 import { LeadText, WorkspacePhone, LeadCalls } from "./phone";
 import { monthKey, monthLabel, monthRows, type Article } from "@/lib/compass-connect";
+import type { Marketing } from "@/lib/connect-marketing";
 import { ConnectDashboard, ConnectMarketing, ConnectNav, type ConnectTab } from "./connect";
 import { pageOf, repeatIds } from "@/lib/connect-followups";
 import { ChannelHistory } from "./channel-history";
@@ -52,6 +53,7 @@ type Props = {
   basePath: string;
   openLead?: boolean;
   error?: string | null;
+  marketing?: Marketing | null;
   articles?: Article[] | null;
   preview?: boolean;
 };
@@ -73,6 +75,7 @@ export function ClientWorkspace({
   openLead = false,
   error,
   articles = null,
+  marketing = null,
   preview = false,
 }: Props) {
   const connect = articles !== null && !preview;
@@ -293,7 +296,7 @@ export function ClientWorkspace({
               browse={browse} month={period} setMonth={setPeriod} onOpen={() => browse("")} />
             </>
           )}
-          {connect && view === "marketing" && <ConnectMarketing articles={articles} />}
+          {connect && view === "marketing" && <ConnectMarketing articles={articles} marketing={marketing} />}
           {connect && view === "pipeline" && !error && <SalesPipeline rows={rows} leadLink={leadLink} browse={browse}/>}
           {!connect && (view === "dashboard" || view === "pipeline") && (
             <LeadPipeline

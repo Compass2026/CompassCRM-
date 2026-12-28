@@ -12389,6 +12389,7 @@ export type Database = {
         Row: {
           workspace_enabled: boolean | null
           connect_articles: Json | null
+          connect_marketing: Json | null
           client_id: string | null
           portal_enabled: boolean | null
         }
