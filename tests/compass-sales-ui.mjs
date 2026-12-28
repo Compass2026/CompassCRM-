@@ -127,10 +127,13 @@ try {
   const headingIds={"Tyson":"h.unjjyf439lw3","Scout":"h.gkikmfac8hsz","Architect":"h.9hl8i32uh8de","Harbor":"h.q1mzuu329qpj","Navigator":"h.gudwffvyj4nk","Forge":"h.ipf0qipaqr9a","Beacon":"h.dhb5qfx05yaz","Pulse":"h.a8wnwb243uo7","Vector":"h.rba3bsppyu56","Relay":"h.1gexs5ack3cx","Bridge":"h.su9s3vtrj6kz","Sentinel":"h.dp42nllxjzjw","Horizon":"h.a154kpxvdzj","Scribe":"h.k5x7xa44fujx","Anchor":"h.khsylvh04er6","Steward":"h.hmc6o9k6apme","Coach":"h.kyhfsj7jog5r"};
   for(const role of roles) {
     const card=page.locator(`[data-specialist="${role}"]`);
-    assert.equal(await card.getByRole("heading",{name:role,exact:true}).count(),1);
-    assert.equal(await card.getByRole("link",{name:`Read ${role} in the master roster (opens Google Docs)`}).getAttribute("href"),rosterUrl+"#heading="+headingIds[role]);
+    const displayName=role==="Anchor"?"Jenny":role; // legacy key remains stable
+    assert.equal(await card.getByRole("heading",{name:displayName,exact:true}).count(),1);
+    assert.equal(await card.getByRole("link",{name:`Read ${displayName} in the master roster (opens Google Docs)`}).getAttribute("href"),rosterUrl+"#heading="+headingIds[role]);
   }
   assert.deepEqual(await page.locator("#support [data-specialist]").evaluateAll(cards=>cards.map(c=>c.dataset.specialist)),["Anchor","Steward","Coach"]);
+  assert.equal(await page.getByRole("heading",{name:"Anchor",exact:true}).count(),0);
+  assert.equal(await page.locator('[data-specialist="Anchor"]').getByText("Personal Executive Assistant",{exact:true}).count(),1);
   assert.equal(await page.getByRole("link",{name:"Open master roster ↗",exact:true}).getAttribute("href"),rosterUrl);
   assert.equal(await page.getByRole("link",{name:"Open Executive OS ↗",exact:true}).getAttribute("href"),"https://executive.compassmarketing.ai");
   assert.equal(await page.locator("#command-title").evaluate(e=>getComputedStyle(e).color),"rgb(255, 255, 255)","hero heading visible on dark background");
