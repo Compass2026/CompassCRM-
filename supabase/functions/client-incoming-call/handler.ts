@@ -1,3 +1,4 @@
+import { spokenPrompt, customerDecision } from "../client-phone/recording-permission.ts";
 import { askPermission, mobileEnabled, mobileScreen } from "../client-phone/mobile-recording.ts";
 type DB = any; // Supabase query builders are injected for handler tests.
 const sid = (s: string, prefix: string) => new RegExp(`^${prefix}[0-9a-fA-F]{32}$`).test(s || "");
@@ -53,7 +54,8 @@ export function createIncomingCall(db: DB, base: string,
               if(start.error)throw Error("database");
               if(start.data?.length!==1)return xml("");
             } else if(call.recording_consent!=="pending"||call.mobile_first_consent_at)return xml("");
-            return xml(askPermission(base+"/permission?call="+call.id));
+            const action=base+"/permission?call="+call.id;
+            return xml(settings.spoken_permission_enabled===true ? spokenPrompt(action) : askPermission(action));
           }
         } else {
           const id=url.searchParams.get("call");
@@ -62,10 +64,11 @@ export function createIncomingCall(db: DB, base: string,
           if(!call || call.to_number!==p.To || call.from_number!==p.From || !call.recording_requested)
             return new Response("Wrong call",{status:403});
           if(terminal.includes(call.status)||call.recording_consent!=="pending"||call.mobile_first_consent_at)return xml("");
-          const accepted=mobileEnabled(settings)&&p.Digits==="1";
+          const decision=customerDecision(settings.spoken_permission_enabled===true,url,p);
+          const accepted=mobileEnabled(settings)&&decision.accepted;
           const now=new Date().toISOString();
-          const choice=await db.from("client_voice_calls").update(accepted?
-            {mobile_first_consent_at:now}:{recording_consent:"declined",consent_at:now})
+          const choice=await db.from("client_voice_calls").update({
+            ...decision.audit,...(accepted ? {mobile_first_consent_at:now}:{recording_consent:"declined",consent_at:now})})
             .eq("client_id",account.client_id).eq("id",call.id).eq("recording_consent","pending")
             .is("mobile_first_consent_at",null).select("id");
           if(choice.error)throw Error("database");

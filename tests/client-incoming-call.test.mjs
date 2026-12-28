@@ -94,3 +94,21 @@ test('business refusal, voicemail, changed destination or disabled recording can
   assert.equal(f.events.length,0);
  }
 });
+
+test('spoken customer permission on a forward never replaces the business keypad',async()=>{
+ for(const [answer,ok] of [[{SpeechResult:'Yes.',Confidence:'0.99'},true],[{SpeechResult:'no',Confidence:'1'},false],[{SpeechResult:'Yes',Confidence:'0.45'},false],[{Digits:'1'},false],[{},false]]){
+  const f=forwardRecording();f.settings.spoken_permission_enabled=true;
+  const opening=await (await f.fn(signed('/incoming'))).text();
+  assert.match(opening,/record and transcribe/);assert.match(opening,/input="speech"/);assert.doesNotMatch(opening,/Press 1/);
+  assert.ok(opening.indexOf('</Say>')<opening.indexOf('<Gather'));
+  const dial=await (await f.fn(signed('/permission?call=call&permission=spoken-v1',{...params,...answer}))).text();
+  assert.match(dial,/<Dial/);assert.equal(dial.includes('/screen?call='),ok);
+  assert.equal(f.events.length,0);
+  if(ok){
+    const screen=await (await f.fn(signed('/screen?call=call',{...params,CallSid:child,To:f.settings.forward_number}))).text();
+    assert.match(screen,/Press 1/);assert.doesNotMatch(screen,/input="speech"/);
+    await f.second('1');assert.equal(f.events.filter(e=>e.method==='POST').length,1);
+  }
+  assert.equal(f.db.rows.client_voice_calls[0].customer_permission_result,ok?'accepted':'not_granted');
+ }
+});

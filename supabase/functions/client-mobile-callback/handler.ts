@@ -21,7 +21,7 @@ export function createMobileCallback(db:DB,base:string,validate:(token:string,si
       if(path==="/screen" || path==="/screen-result") {
         if(!["dialing","connected"].includes(call.callback_phase))return xml();
         const settings=await one("client_voice_settings",{client_id:call.client_id});
-        return await mobileScreen(db,base,path,p,call,settings,request);
+        return await mobileScreen(db,base,path,p,call,settings,request,url);
       }
       const child=path==="/customer-status";
       if(child) {

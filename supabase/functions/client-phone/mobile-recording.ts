@@ -1,3 +1,4 @@
+import { spokenPrompt, customerDecision } from "./recording-permission.ts";
 import type { DB } from "../client-mailbox/handler.ts";
 import { sid, voiceProvider, xmlEscape as esc } from "./voice-provider.ts";
 
@@ -18,7 +19,7 @@ export function askPermission(action:string, label="") {
 // Both parties choose independently. Never record while ringing, screening or
 // waiting for a digit. No destination or provider URL comes from the request.
 export async function mobileScreen(db:DB, base:string, path:string, p:Params, call:DB,
-  settings:DB, request:typeof fetch):Promise<Response> {
+  settings:DB, request:typeof fetch, signedUrl?:URL):Promise<Response> {
   const inbound=call.direction==="inbound";
   const target=inbound ? settings?.forward_number : call.to_number;
   const forbidden=()=>new Response("Wrong call",{status:403});
@@ -39,11 +40,16 @@ export async function mobileScreen(db:DB, base:string, path:string, p:Params, ca
       const r=await db.from("crm_lite_settings").select("display_name").eq("client_id",call.client_id).maybeSingle();
       label=r.data?.display_name || "Incoming";
     }
-    return xml(askPermission(base+"/screen-result?call="+call.id,label));
+    const action=base+"/screen-result?call="+call.id;
+    if(!inbound && settings.spoken_permission_enabled===true)return xml(spokenPrompt(action));
+    return xml(askPermission(action,label));
   }
   // A timeout, refusal or identity lookup failure never authorizes a recording.
   let provider:Awaited<ReturnType<typeof voiceProvider>>|undefined;
-  if(p.Digits==="1") {
+  // On a forward, the second party is the operator. Retain the operator keypad.
+  const decision=inbound ? {accepted:p.Digits==="1",audit:{}} :
+    customerDecision(settings.spoken_permission_enabled===true,signedUrl??new URL(base),p);
+  if(decision.accepted) {
     try {
       const bounded:typeof fetch=(url,options)=>request(url,{...options,signal:AbortSignal.timeout(4000)});
       provider=await voiceProvider(db,p.AccountSid,bounded);
@@ -52,9 +58,9 @@ export async function mobileScreen(db:DB, base:string, path:string, p:Params, ca
         child.to!==target || child.parent_call_sid!==call.provider_sid) return forbidden();
     } catch {return xml(sayNo);}
   }
-  const accepted=p.Digits==="1" && !!provider;
+  const accepted=decision.accepted && !!provider;
   const claimed=await db.from("client_voice_calls").update({
-    recording_consent:accepted?"accepted":"declined",consent_at:new Date().toISOString(),
+    ...decision.audit,recording_consent:accepted?"accepted":"declined",consent_at:new Date().toISOString(),
     consent_child_sid:p.CallSid,
   }).eq("client_id",call.client_id).eq("id",call.id).eq("provider_sid",call.provider_sid)
     .eq("recording_consent","pending").eq("recording_requested",true)
