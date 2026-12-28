@@ -103,8 +103,9 @@ export function ClientWorkspace({
   );
   const limited = total != null && total > rows.length;
   const leadLink = (id: string) => `${basePath}?lead=${encodeURIComponent(id)}`;
-  const selected = !connect || (openLead && current && (!filterMonth && !status && !query && !website || visible.some(row => row.id === current.id)))
-    ? current : null;
+  const filtered = !!(filterMonth || status || query || website);
+  const showDetail = openLead && (!filtered || visible.some(row => row.id === current?.id));
+  const selected = !connect || showDetail ? current : null;
   const phone = selected && telHref(selected.phone_e164, selected.phone);
   const email = selected && mailtoHref(selected.email, businessName);
 
@@ -241,11 +242,11 @@ export function ClientWorkspace({
               send real messages.
             </p>
           )}
-          <div hidden={connect && view !== "leads"}>
-          <MailboxConnection
-            clientId={clientId}
-            onConnected={setMailConnected}
-          />
+          <div hidden={connect && (view !== "leads" || !selected)}>
+            <MailboxConnection
+              clientId={clientId}
+              onConnected={setMailConnected}
+            />
           </div>
           <WorkspacePhone
             hideIdle={connect && (view !== "leads" || !selected)}
@@ -529,7 +530,7 @@ export function ClientWorkspace({
                     <li key={row.id}>
                       <Link
                         href={leadLink(row.id)}
-                        scroll={!connect ? false : undefined}
+                        scroll={connect}
                         className={cn(
                           "block border-l-[3px] p-4 transition hover:bg-slate-50",
                           selected?.id === row.id

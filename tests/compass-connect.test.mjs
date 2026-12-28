@@ -66,6 +66,11 @@ test("Connect enrollment and published articles are restricted to the active mem
     await assert.rejects(db.exec("update portal_crm_lite set portal_enabled=false"),/permission denied/);
     await db.exec(`reset role; insert into connect_pilot_access values ('${ua}','${a}'); set role authenticated;`);
     assert.deepEqual(await feed(),[{title:"Visible",url:"https://www.site.test/a",date:"2025-02-01"}]);
+    await db.exec("reset role; update crm_lite_settings set workspace_enabled=false; set role authenticated");
+    assert.equal(await feed(),null);
+    await db.exec("reset role; update crm_lite_settings set workspace_enabled=true; update inquiry_sources set enabled=false; set role authenticated");
+    assert.deepEqual(await feed(),[]);
+    await db.exec("reset role; update inquiry_sources set enabled=true; set role authenticated");
     await db.exec(`set sandbox.actor='${ub}'`);
     assert.equal(await feed(),null);
     await db.exec(`reset role; set sandbox.actor='${ua}'; update portal_users set access_scope='full'; set role authenticated`);

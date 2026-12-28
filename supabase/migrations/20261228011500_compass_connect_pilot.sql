@@ -10,7 +10,7 @@ revoke all on public.connect_pilot_access from public, anon, authenticated;
 
 -- Keep the existing column order, predicates and grants. A null feed selects
 -- the existing experience. An enrolled workspace with no publications gets [].
-create or replace view public.portal_crm_lite with (security_barrier=true) as
+create or replace view public.portal_crm_lite with (security_invoker=false, security_barrier=true) as
 select s.client_id, s.portal_enabled, s.workspace_enabled,
   case when s.workspace_enabled and exists (
     select 1 from public.connect_pilot_access a
