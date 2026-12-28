@@ -238,3 +238,17 @@ test("crm-lite helpers: matching is exact text since the attempt; coverage needs
   assert.equal(listingCovers([{ dateCreated: "2026-10-11T11:00:00Z" }], false, since), true);
   assert.equal(listingCovers([], true, since), true);
 });
+
+test("crm-lite: a fresh alert can dispatch without replaying the pilot backlog", async () => {
+  const twilio = fakeTwilio();
+  const blocked = Array.from({length: 57}, (_, i) => job("old-" + i, {status: "blocked"}));
+  const store = fakeStore({jobs: [...blocked, job("fresh")]});
+  const fn = make(store, twilio);
+  for (let i = 0; i < 2; i++) await call(fn, req({mode: "dispatch"}, cron));
+  assert.equal(twilio.t.sends.length, 1);
+  assert.equal(store.s.jobs.get("fresh").status, "sent");
+  for (const item of blocked) {
+    assert.equal(store.s.jobs.get(item.id).status, "blocked");
+    assert.equal(store.s.jobs.get(item.id).attempts, 0);
+  }
+});

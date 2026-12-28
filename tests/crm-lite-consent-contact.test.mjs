@@ -126,7 +126,7 @@ function phoneTables(over = {}) {
     portal_users: [],
     client_communication_settings: [{ client_id: CID, enabled: true, outbound_enabled: true }],
     communication_compliance_profiles: [{ client_id: CID, profile_type: "toll_free_verification", status: "approved" }],
-    communication_numbers: [{ client_id: CID, is_primary: true, status: "active", phone_number_e164: "+18885550123", voice_enabled: true }],
+    communication_numbers: [{ client_id: CID, is_primary: true, status: "active", phone_number_e164: "+18885550123", voice_enabled: true, sms_enabled: true }],
     client_voice_settings: [{ client_id: CID, enabled: true, application_sid: "AP" + "a".repeat(32) }],
     // BHG's shape: the inquiry links an email-only contact; a contact holding its phone has the thread.
     inquiries: [{ id: IID, client_id: CID, contact_id: "k-email-only", phone_e164: "+16185554620" }],
@@ -214,4 +214,26 @@ test("workspace: every code client-phone can answer has actionable words", () =>
   }
   assert.doesNotMatch(phoneReasons.no_lead_phone, /setup/i);
   assert.match(phoneReasons.voice_not_ready, /browser calling/i);
+});
+
+test("client-phone: SMS and browser voice have independent number capabilities", async () => {
+  for (const [sms, voice] of [[false, true], [true, false], [false, false]]) {
+    const tables = phoneTables();
+    Object.assign(tables.communication_numbers[0], {sms_enabled: sms, voice_enabled: voice});
+    const r = await phoneCall(fakeDB(tables), {mode: "load", inquiry_id: IID});
+    assert.equal(r.body.can_send, sms);
+    assert.equal(r.body.voice_ready, voice);
+    assert.equal(r.body.messages.length, 2);
+  }
+});
+
+test("client-phone: STOP and missing consent override approved business texting", async () => {
+  for (const stopped of [false, true]) {
+    const tables = phoneTables();
+    if (stopped) tables.communication_consents.push({...tables.communication_consents[0], consent_type: "sms_marketing", status: "opted_out"});
+    else tables.communication_consents = [];
+    const r = await phoneCall(fakeDB(tables), {mode: "load", inquiry_id: IID});
+    assert.equal(r.body.can_send, false);
+    assert.match(r.body.reason, stopped ? /opted out/ : /permission/);
+  }
 });

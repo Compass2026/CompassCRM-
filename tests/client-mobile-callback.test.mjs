@@ -53,6 +53,24 @@ test('unknown provider result never retries a paid call; signed answer can recov
 });
 test('refresh obtains child result without inferring customer answer from parent completion',async()=>{
  const f=fixture();await accept(f);
- const request=async url=>Response.json(url.includes('ParentCallSid')?{calls:[{sid:child,account_sid:ac,parent_call_sid:parent,to:f.call.to_number,from:f.call.from_number,status:'no-answer',duration:'0'}]}:{sid:parent,account_sid:ac,to:f.call.callback_mobile_number,from:f.call.from_number,status:'completed'});
+ const request=async url=>Response.json(url.includes('ParentCallSid')?{calls:[{sid:child,direction:'outbound-dial',account_sid:ac,parent_call_sid:parent,to:f.call.to_number,from:f.call.from_number,status:'no-answer',duration:'0'}]}:{sid:parent,account_sid:ac,to:f.call.callback_mobile_number,from:f.call.from_number,status:'completed'});
  assert.equal((await refreshMobileCallbacks(f.db,'client','lead',request)).checked,1);assert.equal(f.call.status,'no-answer');
+});
+
+test('refresh leaves an ambiguous callback open and does not invent missing duration', async () => {
+  const f = fixture();
+  await accept(f);
+  const remote = {sid: parent, account_sid: ac, to: f.call.callback_mobile_number,
+    from: f.call.from_number, status: 'completed'};
+  const leg = {sid: child, account_sid: ac, direction: 'outbound-dial', parent_call_sid: parent,
+    to: f.call.to_number, from: f.call.from_number, status: 'completed', duration: null};
+  const refresh = patch => refreshMobileCallbacks(f.db, 'client', 'lead', async url =>
+    Response.json(url.includes('ParentCallSid') ? {calls: [{...leg, ...patch}]} : remote));
+  for (const patch of [{direction: 'outbound-api'}, {sid: null}, {parent_call_sid: child}]) {
+    assert.equal((await refresh(patch)).unavailable, 1);
+    assert.equal(f.call.callback_phase, 'dialing');
+  }
+  assert.equal((await refresh({})).checked, 1);
+  assert.equal(f.call.status, 'completed');
+  assert.equal(f.call.duration, null);
 });

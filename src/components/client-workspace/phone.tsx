@@ -434,14 +434,20 @@ export function WorkspacePhone({
         </div>
       </div>
       <p className="mt-2 text-xs text-slate-500">
-        Calls ring through this browser on the business line and are logged
-        on the lead. Keep this page open to receive calls. Your browser will
-        request microphone access when needed.
+        Browser calls use your business line and may require microphone access.
+        Incoming calls follow your business routing settings. Connecting here
+        won’t change where they ring.
       </p>
       {connected && inquiryId && !callable && (
         <p className="mt-2 text-xs text-amber-800">{reasons.no_lead_phone}</p>
       )}
-      {readiness?.recording_enabled && <p className="mt-2 text-xs text-slate-600">Recording is offered with the caller’s permission.{readiness.summaries_enabled?" A transcript and AI summary will appear in call history when ready.":""}</p>}
+      {readiness?.recording_enabled && (
+        <p className="mt-2 text-xs text-slate-600">
+          Browser calls can be recorded with permission. Compass does not record
+          calls forwarded to a cell phone or mobile callbacks.
+          {readiness.summaries_enabled && " Check call history for summaries of recorded calls."}
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-2 text-xs text-red-700">
           {error}

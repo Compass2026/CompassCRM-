@@ -21,6 +21,18 @@ const json = (status: number, body: unknown) =>
 function fail(code: string): never {
   throw new Error(code);
 }
+// Match the reservation RPC before looking up a sender key. Inbound events
+// and saved replies remain available during the controlled reply test.
+function resendReady(b: DB): boolean {
+  return !!(
+    b?.enabled &&
+    b.connected_email &&
+    b.connected_email === b.expected_email &&
+    b.reply_domain &&
+    b.api_key_secret &&
+    b.resend_ready === true
+  );
+}
 export function createMailbox(
   db: DB,
   base: string,
@@ -439,11 +451,9 @@ export function createMailbox(
         const b = await one("client_mailboxes", { client_id: cid });
         return json(200, {
           configured: !!b?.enabled,
-          connected: !!(
-            b?.enabled &&
-            b.connected_email &&
-            (b.provider !== "resend" || b.resend_ready)
-          ),
+          connected: b?.provider === "resend"
+            ? resendReady(b)
+            : !!(b?.enabled && b.connected_email),
           provider: b?.provider || "google",
           email: b?.expected_email || null,
           can_connect:
@@ -546,10 +556,11 @@ export function createMailbox(
       }
       if (input.mode === "send") {
         if (!uuid(input.revision)) fail("invalid_revision");
+        if (b.provider === "resend" && !resendReady(b)) fail("email_not_ready");
         const t = await thread(cid, i, true),
           tok =
             b.provider === "resend"
-              ? await secret(b.api_key_secret || "CLIENT_RESEND_API_KEY")
+              ? await secret(b.api_key_secret)
               : await token(b);
         if (!tok) fail("email_not_ready");
         await actor(uid, cid); // active authorization checked again immediately before reservation
@@ -642,18 +653,23 @@ export function createMailbox(
         const sent = await res.json().catch(() => null);
         if (!res.ok) {
           // Only deterministic rejections are safe to mark failed; server errors may have sent.
+          // A timeout or in-flight idempotent request may still deliver.
+          // Never overwrite an earlier delivery webhook with a late error.
           const status =
-            res.status >= 400 && res.status < 500 ? "failed" : "unknown";
+            res.status >= 400 && res.status < 500 &&
+            res.status !== 408 && res.status !== 409 ? "failed" : "unknown";
           await checked(
             db
               .from("client_email_messages")
               .update({ status, error_code: b.provider + "_" + res.status })
               .eq("id", m.id)
-              .eq("client_id", cid),
+              .eq("client_id", cid)
+              .eq("status", "unknown"),
           );
+          const current = await snapshot(cid, i, uid);
           return json(200, {
-            ...(await snapshot(cid, i, uid)),
-            send_status: status,
+            ...current,
+            send_status: current.messages.find((row: DB) => row.id === m.id)?.status ?? status,
           });
         }
         if (!sent?.id || (b.provider !== "resend" && !sent?.threadId))

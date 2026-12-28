@@ -104,7 +104,7 @@ export function createClientPhone(
         one(
           "communication_numbers",
           { client_id: cid, is_primary: true, status: "active" },
-          "phone_number_e164,voice_enabled",
+          "phone_number_e164,voice_enabled,sms_enabled",
         ),
         recipient
           ? check(
@@ -153,8 +153,8 @@ export function createClientPhone(
             .limit(100),
         )
       : [];
-    const reason = !number
-      ? "Business number setup is incomplete."
+    const reason = !number?.sms_enabled
+      ? "Business number setup for texting is incomplete."
       : profile[0]?.status !== "approved"
         ? "Texting is awaiting carrier verification."
         : !settings?.enabled || !settings.outbound_enabled
@@ -183,7 +183,7 @@ export function createClientPhone(
       recipient,
       can_send: !reason,
       reason,
-      voice_ready: !!(voice?.enabled && voice.application_sid && number),
+      voice_ready: !!(voice?.enabled && voice.application_sid && number?.voice_enabled),
       callback_ready: !!(voice?.enabled && voice.mobile_callback_enabled && E164.test(voice.forward_number || "") && number?.voice_enabled),
       callback_mobile_last_four: voice?.forward_number?.slice(-4) || null,
     };
