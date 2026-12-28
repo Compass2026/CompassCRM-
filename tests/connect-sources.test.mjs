@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
-import { breakdown, hints, primaryLead } from "../src/lib/connect-sources.ts";
+import { breakdown, hints, primaryLead, intakeSummary } from "../src/lib/connect-sources.ts";
 import { monthRows } from "../src/lib/compass-connect.ts";
 import { salesSummary } from "../src/lib/connect-sales.ts";
 
@@ -117,4 +117,14 @@ test("Pilot isolation, linked leads, reversible tests, source history and bookin
     assert.equal(await read(i),undefined);
     await assert.rejects(review(other,0,"test"),/review_unavailable/);
   } finally {await db.close();}
+});
+
+test("Dashboard groups forms by site, counts calls separately and ignores linked contacts and tests",()=>{
+  const form={connect_source:{route:"Website form"},page_url:"training.test"};
+  const intake=intakeSummary([form,form,{...form,page_url:null},
+    {connect_source:{route:"Phone call"},page_url:"training.test"},
+    {connect_source:{kind:"linked",route:"Phone call"}},
+    {connect_source:{kind:"test",route:"Website form"}},{}],host=>host||"Website not recorded");
+  assert.deepEqual(intake,{forms:3,calls:1,other:1,sites:[["training.test",2],["Website not recorded",1]]});
+  assert.deepEqual(intakeSummary([],String),{forms:0,calls:0,other:0,sites:[]});
 });
