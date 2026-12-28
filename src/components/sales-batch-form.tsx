@@ -1,6 +1,6 @@
 
 "use client";
-import { useActionState,useState } from "react";
+import { startTransition,useActionState,useState } from "react";
 import { addSalesBatch } from "@/app/compass-sales-actions";
 import { Button } from "@/components/ui/button";
 import { batchFields } from "@/lib/compass-sales";
@@ -8,7 +8,7 @@ import { batchFields } from "@/lib/compass-sales";
 export function SalesBatchForm() {
   const [raw,setRaw]=useState("");
   const [state,action,pending]=useActionState(addSalesBatch,{});
-  return <form action={action} className="surface space-y-4 p-4 sm:p-5">
+  return <form action={action} onSubmit={event=>{event.preventDefault();const data=new FormData(event.currentTarget);startTransition(()=>action(data));}} className="surface space-y-4 p-4 sm:p-5">
     <p className="text-sm text-muted-foreground">Paste 1–20 source-backed researched prospects as a JSON array. All enter Discovered. No outreach, approvals or client records are created. If any row is invalid or a duplicate, none of the batch is inserted.</p>
     <label className="block space-y-2 text-sm font-medium">
       <span>Prospect JSON</span>

@@ -1,6 +1,6 @@
 
 "use client";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { saveSalesProspect } from "@/app/compass-sales-actions";
 import { allowedStages, salesStageNames, architectStatuses, architectStatusNames, type CompassSalesProspect } from "@/lib/compass-sales";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,14 @@ export function SalesProspectForm({prospect:p,today}:{prospect?:CompassSalesPros
   const [conflict,setConflict]=useState<string>(p?.conflict_status??"unchecked");
   const [stage,setStage]=useState<string>(p?.stage??"discovered");
   const [auditStatus,setAuditStatus]=useState<string>(p?.architect_status??"not_started");
-  return <form action={action} className="space-y-5">
+  return <form action={action} onSubmit={event=>{
+    // React automatically resets a form submitted via the action prop even
+    // when the server returns a validation error. Dispatch explicitly in a
+    // transition so every entered field stays in place for correction.
+    event.preventDefault();
+    const data=new FormData(event.currentTarget);
+    startTransition(()=>action(data));
+  }} className="space-y-5">
     {p && <><input type="hidden" name="id" value={p.id}/><input type="hidden" name="revision" value={p.revision}/></>}
     <section className="surface space-y-4 p-4 sm:p-5">
       <div><h2 className="text-lg font-semibold text-navy-900">Business identity</h2>
