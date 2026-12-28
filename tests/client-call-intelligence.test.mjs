@@ -172,3 +172,32 @@ test('signed summary email callbacks use their own ledger and reject forged sign
  assert.equal((await fn(new Request(base,{method:'POST',headers,body:payload}))).status,200);
  assert.equal(writes[0].name,'client_voice_summary_email_event');assert.equal(writes[0].input.p.message_id,id);
 });
+
+test('browser calls require a signed, complete, clear voice answer if enabled',async()=>{
+ for(const [p,ok] of [[{SpeechResult:'Yes',Confidence:'0.90'},true],[{SpeechResult:'yes, but no',Confidence:'1'},false],
+   [{SpeechResult:'Yes'},false],[{SpeechResult:'yesterday',Confidence:'1'},false],[{SpeechResult:'no',Confidence:'1'},false],
+   [{SpeechResult:'yes',Confidence:'1',Digits:'1'},false],[{SpeechResult:'Yes',Confidence:'1.2'},false],[{},false]]){
+   const db=dbFixture(),calls=[];db.tables.client_voice_settings[0].spoken_permission_enabled=true;
+   const fn=createVoiceWebhook(db,base,validate,async(url,opts)=>{calls.push(opts.method);return Response.json({parent_call_sid:parent,sid:re});});
+   const party={AccountSid:ac,CallSid:child};
+   const prompt=await (await fn(signed('/consent?call='+id,party))).text();
+   assert.match(prompt,/permission=spoken-v1/);assert.match(prompt,/actionOnEmptyResult="true"/);
+   const path='/consent-result?call='+id+'&permission=spoken-v1';
+   await fn(signed(path,{...party,...p}));
+   await fn(signed(path,{...party,...p}));
+   assert.equal(calls.filter(r=>r==='POST').length,ok?1:0);
+   assert.equal(db.tables.client_voice_calls[0].customer_permission_result,ok?'accepted':'not_granted');
+ }
+});
+
+test('browser inbound requires the signed prompt version even with a clear answer',async()=>{
+ for(const [query,ok] of [['',false],['?permission=spoken-v1',true]]){
+   const db=dbFixture();db.tables.client_voice_settings[0].spoken_permission_enabled=true;
+   db.tables.client_voice_calls=[];
+   db.tables.communication_numbers=[{client_id:cid,phone_number_e164:'+18005550101',status:'active',voice_enabled:true}];
+   const fn=createVoiceWebhook(db,base,validate),party={AccountSid:ac,CallSid:parent,From:'+12025550101',To:'+18005550101'};
+   assert.match(await (await fn(signed('/inbound',party))).text(),/input="speech"/);
+   const result=await (await fn(signed('/inbound-consent'+query,{...party,SpeechResult:'yes',Confidence:'1'}))).text();
+   assert.match(result,/<Dial/);assert.equal(result.includes('record-from-answer-dual'),ok);
+ }
+});

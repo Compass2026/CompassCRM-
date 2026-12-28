@@ -120,3 +120,19 @@ test('only the correct customer may consent, recording is never retried on uncer
   assert.equal(f.call.consent_child_sid,child);
  }
 });
+
+test('customer speaks after operator opts in on callback, with no recording on mixed or missing input',async()=>{
+  for(const [SpeechResult,Confidence,ok] of [['Yes','0.95',true],['Yes, no','0.99',false],['Yes','',false],['','',false]]){
+    const f=callbackRecording();f.db.tables.client_voice_settings[0].spoken_permission_enabled=true;
+    await accept(f);
+    const speech=await (await f.customer('','/screen')).text();
+    assert.match(speech,/speechTimeout="2"/);assert.match(speech,/permission=spoken-v1/);
+    const params={AccountSid:ac,CallSid:child,From:f.call.from_number,To:f.call.to_number,SpeechResult,Confidence};
+    const url=base+'/screen-result?call='+id+'&permission=spoken-v1';
+    const res=await f.fn(new Request(url,{method:'POST',headers:{'x-twilio-signature':webhooks.getExpectedTwilioSignature('token',url,params)},body:new URLSearchParams(params)}));
+    assert.equal(res.status,200);assert.equal(f.requests.filter(r=>r.method==='POST').length,ok?1:0);
+    assert.equal(f.call.customer_permission_result,ok?'accepted':'not_granted');
+    assert.equal(f.call.customer_permission_prompt,'spoken-v1');
+    assert.ok(!('SpeechResult' in f.call));
+  }
+});

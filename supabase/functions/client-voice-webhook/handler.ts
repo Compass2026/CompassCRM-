@@ -1,3 +1,4 @@
+import { spokenPrompt, customerDecision } from "../client-phone/recording-permission.ts";
 import { voiceIdentity } from "../client-phone/identity.ts";
 import { uuid } from "../client-mailbox/mail.ts";
 import type { DB } from "../client-mailbox/handler.ts";
@@ -97,6 +98,8 @@ export function createVoiceWebhook(
       // Completion callbacks must still be accepted after the calling switch is off.
       if (!config || (!config.enabled && ["/outbound","/inbound","/consent","/consent-result","/inbound-consent"].includes(route)))
         return xml("<Say>Calling is currently unavailable.</Say><Hangup/>");
+      const spoken=config.spoken_permission_enabled===true;
+      const customerPrompt=spoken?spokenPrompt:consentPrompt;
       if (route === "/recording") {
         if (!uuid(url.searchParams.get("call")) || !validSid(p.RecordingSid,"RE")) return new Response("Invalid recording",{status:400});
         const call = await one("client_voice_calls",{id:url.searchParams.get("call"),client_id:cid});
@@ -122,9 +125,9 @@ export function createVoiceWebhook(
         // Validate the child against the reserved call, never a caller-supplied destination.
         const child=await provider.call(`/Calls/${p.CallSid}.json`);
         if(child.parent_call_sid!==call.provider_sid) return new Response("Forbidden",{status:403});
-        if(route==="/consent") return xml(consentPrompt(base+"/consent-result?call="+call.id));
-        const accepted=p.Digits==="1";
-        const claimed=await db.from("client_voice_calls").update({recording_consent:accepted?"accepted":"declined",
+        if(route==="/consent") return xml(customerPrompt(base+"/consent-result?call="+call.id));
+        const {accepted,audit}=customerDecision(spoken,url,p);
+        const claimed=await db.from("client_voice_calls").update({...audit,recording_consent:accepted?"accepted":"declined",
           consent_at:new Date().toISOString(),consent_child_sid:p.CallSid,recording_started:accepted})
           .eq("id",call.id).eq("client_id",cid).eq("recording_consent","pending").select("id");
         if(claimed.error) throw Error("database");
@@ -212,11 +215,11 @@ export function createVoiceWebhook(
         const call=await one("client_voice_calls",{provider_sid:p.CallSid,client_id:cid,direction:"inbound"});
         if(!call) throw Error("database");
         if(route==="/inbound" && call.recording_requested && config.recording_enabled)
-          return xml(consentPrompt(base+"/inbound-consent"));
+          return xml(customerPrompt(base+"/inbound-consent"));
         let record=false;
         if(route==="/inbound-consent" && call.recording_requested && config.recording_enabled) {
-          const accepted=p.Digits==="1";
-          const consent=await db.from("client_voice_calls").update({recording_consent:accepted?"accepted":"declined",consent_at:new Date().toISOString()})
+          const {accepted,audit}=customerDecision(spoken,url,p);
+          const consent=await db.from("client_voice_calls").update({...audit,recording_consent:accepted?"accepted":"declined",consent_at:new Date().toISOString()})
             .eq("id",call.id).eq("client_id",cid).eq("recording_consent","pending").select("id");
           if(consent.error) throw Error("database");
           record=accepted && (consent.data?.length===1 || call.recording_consent==="accepted");
