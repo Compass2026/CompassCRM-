@@ -444,6 +444,7 @@ try {
   await previewNav.getByText("Marketing").click();
   await team.getByRole("region",{name:"Website performance"}).getByText("a.example.test",{exact:true}).waitFor();
   await team.getByRole("link",{name:/Published safety guide/}).waitFor();
+  assert.doesNotMatch(await team.getByRole("region",{name:"Website performance"}).innerText(), /keyword|ranking|organic top|maps top/i);
   await team.setViewportSize({width:390,height:844});
   await previewNav.getByText("Leads",{exact:false}).click();
   await team.locator(`a[href="/workspace-preview/${CLIENT_A}?lead=${first.inquiry_id}"]`).first().click();
@@ -480,6 +481,7 @@ try {
     const sitesReport=portal.getByRole("region",{name:"Website performance"});
     await sitesReport.getByText("a.example.test",{exact:true}).waitFor();
     await portal.getByRole("region",{name:"Facebook",exact:true}).waitFor();
+    assert.doesNotMatch(await portal.getByRole("region",{name:"Website performance"}).innerText(), /keyword|ranking|organic top|maps top/i);
     await portal.getByRole("region",{name:"Google Business Profile",exact:true}).waitFor();
     await sitesReport.getByRole("link",{name:/Published articles/}).first().click();
     await shot(portal,"connect-marketing-"+width);
