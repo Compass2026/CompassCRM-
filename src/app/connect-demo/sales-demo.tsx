@@ -61,7 +61,12 @@ function previewFact(l:Lead,clean:boolean):LeadFact{
   const event=clean?undefined:sampleEvents[l.id];
   const receivedAt=previewNow-(event?.receivedMinutes??0)*minute;
   const outcome=l.stage==="Won"?"won":l.stage==="Lost"?"lost":null;
+  // Every current demo fixture and addLead simulation is explicitly a fictional
+  // customer service inquiry. This is NOT a production classifier; real intake
+  // must use a complete reviewed disposition history, otherwise it is triage.
   return {clientId:"fictional",id:String(l.id),owner:l.owner==="Unassigned"?null:l.owner,receivedAt,
+    dispositionCoverage:"complete",dispositionHistory:[{clientId:"fictional",inquiryId:String(l.id),
+      revision:1,disposition:"customer_demand",actorMemberId:"fictional-reviewer",recordedAt:receivedAt}],
     deadlineAt:event?receivedAt+event.deadlineMinutes*minute:null,
     outreach:event?.responseMinutes!=null&&event.responseOwner?[{
       clientId:"fictional",inquiryId:String(l.id),receiptId:"fictional-"+l.id,channel:"sms",
