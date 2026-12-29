@@ -387,3 +387,7 @@ psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connec
 psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-manual-intake.sql" -o /dev/null
 psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-manual-intake-service-guard.sql" -o /dev/null
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_baseline_rehearsal.test.sql"
+
+# Assigned-only staff/manager scope candidate; still disposable, no pilot grants.
+psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-product-staff-assignments.sql" -o /dev/null
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_sales_team_rehearsal.test.sql"
