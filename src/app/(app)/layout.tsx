@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { Button } from "@/components/ui/button";
 import { AppNav } from "@/components/app-nav";
+import { CompassWorkspaceSwitcher } from "@/components/compass-workspace-switcher";
+import { EXECUTIVE_WORKSPACE_ORIGIN } from "@/lib/compass-workspace-switcher";
 import { citationsEnabled } from "@/lib/citations-flag";
 import { Suspense } from "react";
 import { ActionFeedback } from "@/components/action-feedback";
@@ -109,6 +111,11 @@ export default async function AppLayout({
           />
         </div>
       </header>
+      {member.role === "admin" && (
+        <div className="mx-auto max-w-(--shell-max) px-4">
+          <CompassWorkspaceSwitcher executiveOrigin={EXECUTIVE_WORKSPACE_ORIGIN} />
+        </div>
+      )}
       <main className="mx-auto max-w-(--shell-max) px-4 py-6 sm:py-8">{children}</main>
       <Suspense fallback={null}><ActionFeedback /></Suspense>
     </div>
