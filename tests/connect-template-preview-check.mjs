@@ -1,5 +1,16 @@
 import assert from "node:assert/strict";
 
+async function checkDemoGameView(page,name){
+  const hero=page.locator('[data-game-view="demo-'+name+'"]');
+  await hero.waitFor();
+  assert.equal(await page.locator('[data-game-preview="fictional-connect"]').count(),1);
+  assert.equal(await hero.evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(16, 43, 78)");
+  assert.equal(await hero.locator("h1").evaluate(node=>getComputedStyle(node).color),"rgb(255, 255, 255)");
+  assert.ok(await hero.locator("h1").evaluate(node=>parseFloat(getComputedStyle(node).fontSize)>=32&&Number(getComputedStyle(node).fontWeight)>=800));
+  assert.ok(await page.getByRole("navigation",{name:"Compass Connect preview navigation"}).getByRole("button").evaluateAll(nodes=>nodes.every(node=>node.getBoundingClientRect().height>=44)));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,"horizontal overflow: "+name);
+}
+
 // Exercise the protected Next app using the existing isolated authenticated
 // Playwright team context. No customer data, provider or network sends.
 export async function verifyConnectTemplatePreview(page,base,shot){
@@ -14,6 +25,12 @@ export async function verifyConnectTemplatePreview(page,base,shot){
     await page.goto(base+"/connect-demo",{waitUntil:"networkidle"});
     await page.getByText("FICTIONAL SALES DEMO",{exact:true}).waitFor();
     assert.equal(await nav.getByRole("button").count(),7);
+    for(const name of ["Dashboard","Contacts","Inbox","Pipeline","Calendar","Campaigns","Marketing"]){
+      await nav.getByRole("button",{name,exact:true}).click();
+      await checkDemoGameView(page,name);
+      await shot(page,"gamify-connect-"+name.toLowerCase()+"-desktop");
+    }
+    await nav.getByRole("button",{name:"Dashboard",exact:true}).click();
     await accountability.getByRole("heading",{name:"Never miss a lead"}).waitFor();
     assert.match(await accountability.innerText(),/response overdue\s+2/i);
     assert.match(await accountability.innerText(),/unassigned\s+1/i);
@@ -48,12 +65,14 @@ export async function verifyConnectTemplatePreview(page,base,shot){
     await page.setViewportSize({width:390,height:844});
     for(const name of ["Dashboard","Contacts","Inbox","Pipeline","Calendar","Campaigns","Marketing"]){
       await nav.getByRole("button",{name,exact:true}).click();
-      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,"horizontal overflow: "+name);
+      await checkDemoGameView(page,name);
+      await shot(page,"gamify-connect-"+name.toLowerCase()+"-mobile");
     }
     await nav.getByRole("button",{name:"Dashboard",exact:true}).click();
     await shot(page,"connect-flagship-accountability-mobile");
     await page.getByRole("link",{name:"Open clean baseline"}).click();
     await page.getByText("CLEAN BASELINE PREVIEW",{exact:true}).waitFor();
+    await checkDemoGameView(page,"Dashboard");
     assert.match(await accountability.innerText(),/unassigned\s+0/i);
     assert.match(await accountability.innerText(),/No response deadline or internal escalation is configured/);
     await scorecard.getByText("No staff or verified outcomes yet. Performance appears after setup.",{exact:true}).waitFor();

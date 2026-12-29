@@ -1,0 +1,275 @@
+/* Compass Command visual language.
+   Deliberately scoped: agency and explicitly synthetic review shells only.
+   Login, client portal, public payment/signing, print and BHG keep their styling. */
+.compass-game-shell {
+  --game-navy: #102B4E;
+  --game-ground: #E8F2FF;
+  --game-orange: #C64B10;
+  --game-orange-soft: #FFF0D9;
+  --game-white: #FFFFFF;
+  --game-muted: #334155;
+  --game-border: #C1D5EA;
+  --game-focus: #1D4ED8;
+  --game-teal: #0B5C57;
+  --game-teal-soft: #CAF5EC;
+  --game-green: #166534;
+  --game-green-soft: #DCFCE7;
+  --game-violet: #6D28D9;
+  --game-violet-soft: #EDE9FE;
+  --game-gold: #854D0E;
+  --game-gold-soft: #FEF3C7;
+  --game-red: #9F1239;
+  --game-red-soft: #FFE4E6;
+  --game-shadow: 0 2px 0 #102b4e0a, 0 10px 24px #102b4e13;
+  --radius: 0.9rem;
+  --primary: var(--game-navy);
+  --primary-foreground: var(--game-white);
+  --ring: var(--game-focus);
+  --background: var(--game-ground);
+  --foreground: var(--game-navy);
+  --card: var(--game-white);
+  --card-foreground: var(--game-navy);
+  --muted: #EFF6FF;
+  --muted-foreground: var(--game-muted);
+  --border: var(--game-border);
+  background: linear-gradient(155deg, #F8FBFF 0%, var(--game-ground) 60%);
+  color: var(--game-navy);
+  min-width: 0;
+}
+.compass-game-shell .game-shell-header {
+  border: 1px solid var(--game-border);
+  border-radius: 22px;
+  box-shadow: var(--game-shadow);
+}
+.compass-game-shell .game-shell-header nav[aria-label="Main"] a {
+  min-height: 44px;
+  font-weight: 700;
+}
+.compass-game-shell .page-title {
+  color: var(--game-navy);
+  font-size: clamp(1.75rem, 3vw, 2.15rem);
+  font-weight: 800;
+  line-height: 1.15;
+}
+.compass-game-shell .surface,
+.compass-game-shell [data-slot="card"] {
+  border-radius: 20px;
+}
+.compass-game-shell .game-hero {
+  position: relative;
+  min-width: 0;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border-radius: 24px;
+  background: radial-gradient(circle at 90% 4%, #264E7A 0, transparent 46%), var(--game-navy);
+  color: var(--game-white);
+  box-shadow: 0 8px 0 #102b4e13, 0 16px 36px #102b4e26;
+}
+.compass-game-shell .game-hero h1 {
+  color: var(--game-white);
+  font-size: clamp(2rem, 5vw, 2.8rem);
+  font-weight: 850;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.compass-game-shell .game-hero-copy {
+  color: #E0EDFF;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+.compass-game-shell .game-eyebrow {
+  color: var(--game-orange-soft);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.compass-game-shell .game-section,
+.compass-game-shell .game-card {
+  border: 1px solid var(--game-border);
+  background: var(--game-white);
+  border-radius: 22px;
+  box-shadow: var(--game-shadow);
+}
+.compass-game-shell .game-section {
+  min-width: 0;
+  padding: clamp(1rem, 2.4vw, 1.5rem);
+}
+.compass-game-shell .game-section-title {
+  color: var(--game-navy);
+  font-size: clamp(1.2rem, 2.5vw, 1.45rem);
+  font-weight: 800;
+  line-height: 1.25;
+}
+.compass-game-shell .game-card {
+  min-width: 0;
+}
+.compass-game-shell a.game-card:hover,
+.compass-game-shell a.game-stage:hover {
+  border-color: var(--game-orange);
+  box-shadow: 0 3px 0 #102b4e12, 0 14px 30px #102b4e17;
+}
+.compass-game-shell .game-card-title {
+  color: var(--game-navy);
+  font-size: clamp(1.125rem, 2.5vw, 1.35rem);
+  font-weight: 800;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.compass-game-shell .game-action {
+  display: inline-flex;
+  min-height: 48px;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border: 1px solid var(--game-border);
+  border-radius: 14px;
+  padding: 0.7rem 1rem;
+  background: var(--game-white);
+  color: var(--game-navy);
+  font-size: 0.95rem;
+  font-weight: 800;
+  text-align: center;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  transition: box-shadow .15s, background-color .15s, border-color .15s;
+}
+.compass-game-shell .game-action:hover {
+  background: var(--game-ground);
+  border-color: var(--game-navy);
+}
+.compass-game-shell .game-action-primary {
+  background: var(--game-orange);
+  color: var(--game-white);
+  border-color: var(--game-orange);
+}
+.compass-game-shell .game-action-primary:hover {
+  background: #A13B0B;
+  border-color: #A13B0B;
+}
+.compass-game-shell .game-action-dark {
+  background: var(--game-orange-soft);
+  color: var(--game-navy);
+  border-color: var(--game-orange-soft);
+}
+.compass-game-shell .game-action-dark:hover {
+  background: #FFE2B2;
+  border-color: #FFE2B2;
+}
+.compass-game-shell .game-action-ghost {
+  background: transparent;
+  border-color: #B0C9E8;
+  color: var(--game-white);
+}
+.compass-game-shell .game-action-ghost:hover {
+  background: #264E7A;
+  border-color: var(--game-white);
+}
+.compass-game-shell .game-stat {
+  --stat-ink: var(--game-navy);
+  --stat-fill: var(--game-ground);
+  --stat-accent: var(--game-focus);
+  min-width: 0;
+  min-height: 132px;
+  position: relative;
+  border: 1px solid var(--game-border);
+  border-top: 5px solid var(--stat-accent);
+  border-radius: 19px;
+  background: var(--stat-fill);
+  color: var(--stat-ink);
+  padding: 0.9rem 0.85rem;
+  box-shadow: 0 3px 0 #102b4e0e;
+  overflow-wrap: anywhere;
+}
+.compass-game-shell [data-game-tone="purple"] {
+  --stat-ink: var(--game-violet); --stat-fill: var(--game-violet-soft); --stat-accent: var(--game-violet);
+}
+.compass-game-shell [data-game-tone="success"] {
+  --stat-ink: var(--game-green); --stat-fill: var(--game-green-soft); --stat-accent: var(--game-green);
+}
+.compass-game-shell [data-game-tone="teal"] {
+  --stat-ink: var(--game-teal); --stat-fill: var(--game-teal-soft); --stat-accent: var(--game-teal);
+}
+.compass-game-shell [data-game-tone="warn"] {
+  --stat-ink: var(--game-gold); --stat-fill: var(--game-gold-soft); --stat-accent: var(--game-orange);
+}
+.compass-game-shell [data-game-tone="alert"] {
+  --stat-ink: var(--game-red); --stat-fill: var(--game-red-soft); --stat-accent: var(--game-red);
+}
+.compass-game-shell .game-stat-label {
+  color: var(--stat-ink, var(--game-navy));
+  font-size: 0.82rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+.compass-game-shell .game-stat-value {
+  color: var(--stat-ink, var(--game-navy));
+  font-size: clamp(1.75rem, 4vw, 2.65rem);
+  font-weight: 850;
+  line-height: 1.08;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.045em;
+}
+.compass-game-shell .game-stat-caption {
+  color: var(--game-muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.compass-game-shell .game-stat-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 2.25rem;
+  height: 2.25rem;
+  background: var(--game-white);
+  color: var(--stat-ink, var(--game-navy));
+  border: 1px solid var(--game-border);
+  border-radius: 12px;
+}
+.compass-game-shell .game-stage {
+  min-height: 110px;
+  border-radius: 17px;
+  padding: 0.85rem;
+  box-shadow: 0 2px 0 #102b4e12;
+  overflow-wrap: anywhere;
+  transition: box-shadow .15s, border-color .15s;
+}
+.compass-game-shell .game-stage-number {
+  font-size: clamp(1.75rem, 4vw, 2rem);
+  font-weight: 850;
+  line-height: 1.2;
+}
+.compass-game-shell .game-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  padding: 0.35rem 0.7rem;
+  color: var(--stat-ink, var(--game-navy));
+  background: var(--stat-fill, var(--game-ground));
+  border: 1px solid var(--game-border);
+  font-size: 0.8rem;
+  font-weight: 750;
+  line-height: 1.25;
+}
+.compass-game-shell .game-action:focus-visible,
+.compass-game-shell a.game-card:focus-visible,
+.compass-game-shell a.game-stage:focus-visible {
+  outline: 3px solid var(--game-focus);
+  outline-offset: 3px;
+}
+.compass-game-shell .game-hero .game-action:focus-visible,
+.compass-game-shell .game-hero a:focus-visible {
+  outline-color: var(--game-white);
+}
+@media (max-width: 420px) {
+  .compass-game-shell .game-stat { min-height: 145px; padding: 0.8rem 0.7rem; }
+  .compass-game-shell .game-stat-icon { width: 1.9rem; height: 1.9rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .compass-game-shell .game-action,
+  .compass-game-shell .game-card,
+  .compass-game-shell .game-stage { transition: none; }
+}
+
+.compass-game-shell .game-stage[aria-current="page"] { outline: 3px solid var(--game-navy); outline-offset: 2px; }
