@@ -1,0 +1,9 @@
+# Compass workspaces: navigation-only release candidate
+
+This main-based draft extracts the admin-only switcher and canonical internal agency view from #292 and #290 without the flagship preview or any migration. The fixed link to Executive OS is the canonical `https://executive.compassmarketing.ai/today`; no alternate preview origins, referrer, tokens or shared authentication. Internal CRM and Connect routes use the same app session. Separate sign-in/MFA remains required.
+
+The internal /connect-agency view obtains its own existing salesAdminClient role check and selects only existing compass_sales_prospects governed by current Sales RLS. It has no mutation routes or forms, no new records or provider actions; any edit is linked through the existing canonical /sales editor, never a copy. Demo and baseline buttons are omitted because those routes are not live. Customer inquiries and existing BHG/legacy portal authorization remain unchanged. No new tables, policies, grants, role, provider, environment or migration changes. The forthcoming standalone Connect features, SMS, staff, SLA, contact import, AI and billing are not included.
+
+Tests validate actual signed-in agency admin and denied current non-admin team operator, anonymous and legacy full/leads-only portal identities; direct RLS checks remain. Browser checks verify local navigation, active state/touch targets, mobile/desktop, mock fixed external destination with no referrer or token, no demo links/form, unchanged record/history counts and canonical prospect link. Customer preview and portal shells contain no agency switcher. No live provider or production access.
+
+Executive OS companion draft is separate and requires its own independent review and release decision. Do not merge, deploy or broaden access from this candidate.

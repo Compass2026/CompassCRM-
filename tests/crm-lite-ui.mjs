@@ -259,6 +259,7 @@ try {
   const portal = await (await contextFor(browser, PORTAL_A, { width: 390, height: 844 })).newPage();
   portal.on("pageerror", (e) => errors.push(e.message));
   await portal.goto(`${base}/portal`, { waitUntil: "networkidle" });
+  assert.equal(await portal.getByRole("navigation",{name:"Compass workspaces"}).count(),0,"legacy full-access customer has no agency switcher");
   await portal.getByRole("link", { name: "Inquiries" }).click();
   await portal.waitForURL(/\/portal\/inquiries$/);
   assert.equal(await portal.locator("[data-inquiry-list] li").count(), 3);
@@ -294,6 +295,15 @@ try {
     assert.match(portal.url(), /\/portal\/inquiries$/, `blocked ${path}`);
   }
   assert.deepEqual(await portal.locator('nav[aria-label="Workspace"] button').allTextContents(), ["Dashboard", "Leads3", "Pipeline", "Inbox"]);
+  assert.equal(await portal.getByRole("navigation",{name:"Compass workspaces"}).count(),0,"legacy leads-only customer has no agency switcher");
+  const legacyDenied=await contextFor(browser,PORTAL_A,{width:390,height:844});
+  try {
+    const deniedPage=await legacyDenied.newPage();
+    await deniedPage.goto(`${base}/connect-agency`,{waitUntil:"networkidle"});
+    assert.ok(!new URL(deniedPage.url()).pathname.startsWith("/connect-agency"),"legacy leads-only customer cannot open internal agency route");
+    assert.equal(await deniedPage.getByRole("navigation",{name:"Compass workspaces"}).count(),0);
+    assert.equal(await deniedPage.getByRole("heading",{name:"Compass Marketing",exact:true}).count(),0);
+  } finally { await legacyDenied.close(); }
   assert.equal(await portal.getByRole("link", { name: "Billing", exact: true }).count(), 0);
   assert.equal(await portal.getByRole("link", { name: "Settings", exact: true }).count(), 0);
   assert.ok(await portal.getByRole("button", { name: "Sign out", exact: true }).isVisible());
@@ -408,6 +418,7 @@ try {
   await team.goto(`${base}/clients/${CLIENT_A}/workspace-preview`, { waitUntil: "networkidle" });
   assert.equal(team.url(), `${base}/workspace-preview/${CLIENT_A}`);
   await team.locator("[data-client-workspace]").waitFor();
+  assert.equal(await team.getByRole("navigation",{name:"Compass workspaces"}).count(),0,"client preview shell must not expose internal switcher");
   assert.equal(await team.getByRole("link", { name: "Production", exact: true }).count(), 0);
   assert.equal(await team.getByRole("link", { name: "Settings", exact: true }).count(), 0);
   await shot(team, "clean-workspace-preview");
