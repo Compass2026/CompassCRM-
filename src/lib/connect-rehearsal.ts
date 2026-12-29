@@ -48,8 +48,12 @@ export function parseBaseline(value:unknown){
   if(!value||typeof value!=="object")return null;
   const row=value as Record<string,unknown>;
   const timeZone=connectTimeZone(row.time_zone);
-  return row.state==="prepared_not_activated"&&row.outbound_enabled===false&&
-    row.ai_actions_enabled===false&&row.billing_enabled===false&&timeZone?{timeZone}:null;
+  if(typeof row.operations_enabled!=="boolean"||typeof row.contact_import_enabled!=="boolean"||
+    (row.contact_import_enabled&&!row.operations_enabled))return null;
+  const expectedState=row.operations_enabled?"internal_operations_enabled":"prepared_not_activated";
+  return row.state===expectedState&&row.outbound_enabled===false&&
+    row.ai_actions_enabled===false&&row.billing_enabled===false&&timeZone
+    ?{timeZone,operationsEnabled:row.operations_enabled,contactImportEnabled:row.contact_import_enabled}:null;
 }
 
 type StaffLead={id:string;name:string;service_type:string|null;status:string;received_at:string;assigned_member_id:string|null;assignment_revision:number;assigned_name:string|null;assignee_active:boolean};

@@ -38,9 +38,9 @@ export default async function RehearsalPage({params,searchParams}:{params:Promis
         <button className={button}>Prepare workspace</button>
       </form></section>:
       <><div className="grid gap-4 sm:grid-cols-2"><section className={card}><p className="font-semibold text-sm">Business time zone</p><p className="mt-2 text-xl font-bold">{baseline.timeZone}</p></section><section className={card}><p className="font-semibold text-sm">Manual leads loaded</p><p className="mt-2 text-3xl font-bold">{rows.length}</p><p className="text-xs">Latest 100 records, not a total account count.</p></section></div>
-      <section className={card}><h2 className="text-xl font-bold">Guided onboarding</h2><p className="mt-1 text-sm">Preview canonical contact identities and approve only new, conflict-free rows. No lead or consent is created.</p><Link className="mt-3 inline-flex min-h-12 items-center rounded-xl border px-4 py-2 font-bold text-[#112847]" href={"/connect-contact-import/"+clientId}>Import contacts</Link></section>
+      <section className={card}><h2 className="text-xl font-bold">Guided onboarding</h2><p className="mt-1 text-sm">Preview canonical contact identities and approve only new, conflict-free rows. No lead or consent is created.</p>{baseline.contactImportEnabled?<Link className="mt-3 inline-flex min-h-12 items-center rounded-xl border px-4 py-2 font-bold text-[#112847]" href={"/connect-contact-import/"+clientId}>Import contacts</Link>:<p className="mt-2 text-sm font-semibold">Contact import awaits separate activation.</p>}</section>
       {savedLead&&<div role="status" className="rounded-xl border border-green-300 bg-green-50 p-4 font-semibold">Lead saved: {savedLead.name}</div>}
-      <section className={card}><h2 className="text-xl font-bold">Add a lead</h2><p className="mt-1 text-sm">A manual entry creates a lead and contact but never sends an alert, text or email.</p>
+      {baseline.operationsEnabled?<section className={card}><h2 className="text-xl font-bold">Add a lead</h2><p className="mt-1 text-sm">A manual entry creates a lead and contact but never sends an alert, text or email.</p>
         <form action={createManualLead.bind(null,clientId,requestId)} className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className="font-semibold">Contact name<input name="name" className={field} required maxLength={200}/></label>
           <label className="font-semibold">Email<input name="email" type="email" className={field} maxLength={254}/></label>
@@ -48,7 +48,7 @@ export default async function RehearsalPage({params,searchParams}:{params:Promis
           <label className="font-semibold">Service<input name="service" className={field} maxLength={200}/></label>
           <label className="font-semibold sm:col-span-2">Inquiry message<textarea name="message" rows={3} className={field} required maxLength={10000}/></label>
           <button className={button+" sm:col-span-2"}>Save manual lead</button>
-        </form></section>
+        </form></section>:<section className={card}><h2 className="text-xl font-bold">Internal operations not enabled</h2><p className="mt-1 text-sm">Prepared settings do not grant write access. An independently approved workspace activation is required.</p></section>}
       <section className={card} aria-label="Saved manual leads"><h2 className="text-xl font-bold">Saved manual leads</h2>
         {leads?.error||source?.error?<p role="alert">Manual leads could not be loaded.</p>:rows.length===0?<p className="mt-3">No manual leads recorded.</p>:<ul className="mt-3 divide-y divide-[#DCEEFF]">{rows.map(row=><li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
           <div className="min-w-0"><p className="break-words font-bold">{row.name}</p><p className="text-sm">{row.service_type||"No service recorded"} · {businessDay(Date.parse(row.received_at),baseline.timeZone)}</p></div>

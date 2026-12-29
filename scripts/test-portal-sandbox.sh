@@ -79,6 +79,17 @@ for f in "${MIGRATIONS[@]}" ${LATE[@]+"${LATE[@]}"}; do
   fi
 done
 
+# Review-only production candidate: static versionless SQL is deliberately
+# outside supabase/migrations. Run its exact gate and install all four stages
+# *before* legacy CRM tests so those suites exercise the changed schema.
+CANDIDATE="$ROOT/supabase/release-candidates/connect-v1"
+psql_as postgres -d sandbox --single-transaction -f "$CANDIDATE/00-preflight.sql" -f "$CANDIDATE/01-disabled-baseline.sql" -o /dev/null
+for f in 02-manual-intake.sql 03-staff-identity-and-history.sql 04-contact-import.sql; do
+  psql_as postgres -d sandbox --single-transaction -f "$CANDIDATE/$f" -o /dev/null
+  echo "rehearsed candidate $f"
+done
+echo "connect candidate strict preflight + four staged installs passed"
+
 psql_as postgres -d sandbox -f "$ROOT/supabase/tests/sandbox/fixtures.sql" -o /dev/null
 # Legacy suites run with the recorded core-keyword exception for their fictional
 # clients; the two core suites disable it and test the strict rule.
@@ -380,20 +391,85 @@ psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/claim_registr
 # approval hashes unchanged, client delete, down then up.
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/claim_verification.test.sql" -o /dev/null
 
-# Compass Connect isolated product rehearsal after existing regression suites.
-# These candidate scripts are intentionally not migrations and are applied
-# only after the disposable database's complete migration/test replay.
-psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-provisioning.sql" -o /dev/null
-psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-manual-intake.sql" -o /dev/null
-psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-manual-intake-service-guard.sql" -o /dev/null
-psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_baseline_rehearsal.test.sql"
-
-# Assigned-only staff/manager scope candidate; still disposable, no pilot grants.
-psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-product-staff-assignments.sql" -o /dev/null
+# Run actual-role synthetic Connect workflows after all legacy regression
+# suites. No candidate fixture is separately applied: these calls now exercise
+# the same static candidate installed above, including disabled defaults.
+psql_as supabase_admin -d sandbox -v connect_release_candidate=1 -f "$ROOT/supabase/tests/sandbox/connect_baseline_rehearsal.test.sql"
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_sales_team_rehearsal.test.sql"
-psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-product-staff-operations.sql" -o /dev/null
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_staff_operations_rehearsal.test.sql"
+psql_as supabase_admin -d sandbox -v connect_release_candidate=1 -f "$ROOT/supabase/tests/sandbox/connect_contact_import_rehearsal.test.sql"
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_release_fences.test.sql"
 
-# Canonical contact import preview/apply is isolated, never a production migration.
-psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-product-contact-import.sql" -o /dev/null
-psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_contact_import_rehearsal.test.sql"
+# Concurrent proof: an active-tenant import and every canonical identity
+# writer arbitrate the exact existing key, with no global writer lock.
+psql_as supabase_admin -d sandbox -c "begin; select pg_advisory_xact_lock(hashtextextended('compass.crm_contact:00000000-0000-4000-b009-000000000001',0)); select pg_sleep(8); rollback;" >"$WORK/contact-lock.log" 2>&1 &
+CONTACT_LOCK_PID=$!
+lock_seen=0
+for i in $(seq 1 60); do
+  if [ "$(psql_as supabase_admin -d sandbox -Atc "select not pg_try_advisory_xact_lock(hashtextextended('compass.crm_contact:00000000-0000-4000-b009-000000000001',0))")" = t ]; then
+    lock_seen=1;break
+  fi
+  sleep .1
+done
+[ "$lock_seen" = 1 ] || { echo "FAILED waiting for contact lock"; cat "$WORK/contact-lock.log"; exit 1; }
+psql_as supabase_admin -d sandbox <<'SQL'
+do $test$
+declare a constant uuid:='00000000-0000-4000-b009-000000000001';
+  b constant uuid:='00000000-0000-4000-b009-000000000002';
+begin
+  begin
+    insert into public.contacts(client_id,first_name,email,source) values(a,'Blocked insert','busy-insert@example.test','manual');
+    raise exception 'identity writer ignored import lock';
+  exception when serialization_failure then
+    if sqlerrm<>'connect_contact_identity_busy_retry' then raise;end if;
+  end;
+  begin
+    update public.contacts set email='busy-update@example.test' where client_id=a and email='known@example.test';
+    raise exception 'identity update ignored import lock';
+  exception when serialization_failure then
+    if sqlerrm<>'connect_contact_identity_busy_retry' then raise;end if;
+  end;
+  begin
+    delete from public.contacts where client_id=a and email='known@example.test';
+    raise exception 'identity deletion ignored import lock';
+  exception when serialization_failure then
+    if sqlerrm<>'connect_contact_identity_busy_retry' then raise;end if;
+  end;
+  insert into public.contacts(client_id,first_name,email,source) values(b,'Other tenant still writes','other-tenant-free@example.test','manual');
+end $test$;
+SQL
+wait "$CONTACT_LOCK_PID"
+echo "connect release candidate per-tenant contact serialization passed"
+
+# Two actual database sessions contend for a staff versus a broad portal claim.
+# Race holder's private membership is uncommitted until the sleep ends.
+psql_as supabase_admin -d sandbox -c "begin; set local application_name='connect_identity_race_holder'; insert into connect_baseline_private.staff_members(client_id,auth_user_id,display_name,role,active) values('00000000-0000-4000-b001-0000000000ca','00000000-0000-4000-a011-000000000003','Synthetic race staff','rep',false); select pg_sleep(5); commit;" >"$WORK/identity-race.log" 2>&1 &
+IDENTITY_RACE_PID=$!
+race_seen=0
+for i in $(seq 1 40); do
+  if [ "$(psql_as supabase_admin -d sandbox -Atc "select exists(select 1 from pg_stat_activity where application_name='connect_identity_race_holder' and wait_event='PgSleep')")" = t ]; then
+    race_seen=1;break
+  fi
+  sleep .1
+done
+[ "$race_seen" = 1 ] || { echo "FAILED waiting for identity race"; cat "$WORK/identity-race.log"; exit 1; }
+psql_as supabase_admin -d sandbox <<'SQL'
+set statement_timeout='12s';
+do $test$ begin
+  begin insert into public.portal_users(client_id,email,name,is_active,access_scope)
+    values('00000000-0000-4000-b001-0000000000ca','release-race@example.test','Synthetic race portal',true,'full');
+    raise exception 'concurrent staff/legacy identity both succeeded';
+  exception when insufficient_privilege then
+    if sqlerrm<>'connect_identity_space_conflict' then raise;end if;
+  end;
+end $test$;
+SQL
+wait "$IDENTITY_RACE_PID"
+psql_as supabase_admin -d sandbox <<'SQL'
+do $test$ begin
+  if not exists(select 1 from connect_baseline_private.staff_members where auth_user_id='00000000-0000-4000-a011-000000000003')
+    or exists(select 1 from public.portal_users where auth_user_id='00000000-0000-4000-a011-000000000003') then
+    raise exception 'identity race final authoritative state wrong';end if;
+end $test$;
+SQL
+echo "connect release candidate concurrent staff/legacy identity fence passed"
