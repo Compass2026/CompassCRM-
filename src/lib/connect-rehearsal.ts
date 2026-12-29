@@ -17,6 +17,10 @@ type Client=Awaited<ReturnType<typeof createClient>>;
 type CandidateArgs={
   connect_product_staff_leads:{p_client:string};
   connect_product_staff_roster:{p_client:string};
+  connect_product_staff_detail:{p_client:string;p_inquiry:string};
+  connect_product_staff_add_note:{p_client:string;p_inquiry:string;p_assignment:number;p_request:string;p_body:string};
+  connect_product_staff_followup:{p_client:string;p_inquiry:string;p_assignment:number;p_request:string;p_revision:number;p_action:string;p_due:string|null;p_task:string|null};
+  connect_product_staff_sale:{p_client:string;p_inquiry:string;p_assignment:number;p_request:string;p_revision:number;p_status:string;p_changed:string|null;p_stage:string;p_estimate:number|null;p_agreed:number|null;p_reason:string|null;p_outcome:string|null;p_distinct:boolean};
   connect_product_assign_lead:{p_client:string;p_inquiry:string;p_assignee:string|null;p_expected:number;p_request:string};
   connect_baseline_read:{p_client:string};
   connect_baseline_prepare:{p_client:string;p_time_zone:string};
@@ -64,4 +68,26 @@ export async function requireRehearsalStaff(clientId:string){
 export async function rehearsalRoster(supabase:Client,clientId:string):Promise<StaffMember[]>{
   const response=await candidateRpc(supabase,"connect_product_staff_roster",{p_client:clientId});
   return !response.error&&Array.isArray(response.data)?response.data as StaffMember[]:[];
+}
+
+type StaffDetail={
+  client_id:string;id:string;name:string;email:string|null;phone:string|null;
+  service_type:string|null;message:string;received_at:string;status:string;
+  status_changed_at:string|null;time_zone:string;role:"owner"|"manager"|"rep";
+  assignment_revision:number;
+  notes:Array<{id:string;body:string;author_name:string;author_kind:string;created_at:string}>;
+  followup:{revision:number;action:string;due:string;task:string}|null;
+  sale:{revision:number;stage?:string;estimate?:number|null;agreed?:number|null;reason?:string|null;outcome?:string|null}|null;
+};
+export async function requireRehearsalStaffDetail(clientId:string,inquiryId:string){
+  if(!connectRehearsalEnabled()||!isUuid(clientId)||!isUuid(inquiryId))notFound();
+  const supabase=await createClient();
+  const {data:{user}}=await supabase.auth.getUser();
+  if(!user)redirect("/login");
+  const response=await candidateRpc(supabase,"connect_product_staff_detail",{p_client:clientId,p_inquiry:inquiryId});
+  const detail=response.data as StaffDetail|null;
+  if(response.error||!detail||detail.client_id!==clientId||detail.id!==inquiryId||
+     !["owner","manager","rep"].includes(detail.role)||!Array.isArray(detail.notes)||!connectTimeZone(detail.time_zone)||
+     !Number.isSafeInteger(detail.assignment_revision)||detail.assignment_revision<0)notFound();
+  return {supabase,detail};
 }
