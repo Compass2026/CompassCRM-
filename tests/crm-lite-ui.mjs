@@ -15,6 +15,7 @@
 //     and reopen, a note under their own name; on a phone-sized screen.
 //   - Portal contact of client B: client A's inquiry is a 404.
 import assert from "node:assert/strict";
+import { verifyConnectTemplatePreview } from "./connect-template-preview-check.mjs";
 import http from "node:http";
 import { createHmac } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
@@ -214,6 +215,8 @@ try {
   const team = await (await contextFor(browser, TEAM)).newPage();
   const errors = [];
   team.on("pageerror", (e) => errors.push(e.message));
+  await verifyConnectTemplatePreview(team,base,shot);
+  ok("Flagship seven-tab preview: lead accountability, reassignment clock, manager scorecard, Trek briefing, guided import and clean mobile baseline");
   const root = `${base}/clients/${CLIENT_A}/inquiries`;
 
   await team.goto(root, { waitUntil: "networkidle" });
