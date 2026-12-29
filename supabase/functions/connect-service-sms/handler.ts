@@ -47,8 +47,23 @@ export async function receiveServiceSms(req: Request, kind: "inbound" | "status"
   const length = req.headers.get("content-length");
   if (length && (!/^\d+$/.test(length) || Number(length) > 32768)) return reply(413);
   let raw: string;
-  try { raw = await req.text(); } catch { return reply(400); }
-  if (new TextEncoder().encode(raw).byteLength > 32768) return reply(413);
+  try {
+    const reader = req.body?.getReader();
+    if (!reader) return reply(400);
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) break;
+      size += next.value.byteLength;
+      if (size > 32768) { await reader.cancel(); return reply(413); }
+      chunks.push(next.value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch { return reply(400); }
   const form = new URLSearchParams(raw), entries = [...form];
   if (entries.some(([key], i) => entries.findIndex(([other]) => other === key) !== i)) return reply(400);
   const p = Object.fromEntries(entries);
@@ -63,8 +78,11 @@ export async function receiveServiceSms(req: Request, kind: "inbound" | "status"
         (kind === "inbound" ? p.To !== b.number : p.From !== b.number)) return reply(403);
     const publicUrl = kind === "inbound" ? b.inboundUrl : b.statusUrl;
     const trusted = new URL(publicUrl), actual = new URL(req.url);
+    // Supabase may strip its fixed /functions/v1 prefix inside the edge
+    // runtime. This allows only that known exact equivalent path.
+    const gatewayPath = trusted.pathname.startsWith("/functions/v1/") ? trusted.pathname.slice("/functions/v1".length) : trusted.pathname;
     if (trusted.protocol !== "https:" || trusted.username || trusted.password || trusted.hash ||
-        trusted.pathname !== actual.pathname || trusted.search !== actual.search) return reply(403);
+        (trusted.pathname !== actual.pathname && gatewayPath !== actual.pathname) || trusted.search !== actual.search) return reply(403);
     const token = await store.authToken(b.accountSid);
     if (!token || !validate(token, signature, publicUrl, p)) return reply(403);
     const common = { bindingId: b.id, tenant: b.tenant, accountSid: b.accountSid,
