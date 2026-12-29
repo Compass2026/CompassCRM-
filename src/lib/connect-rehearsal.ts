@@ -73,11 +73,11 @@ export async function rehearsalRoster(supabase:Client,clientId:string):Promise<S
 type StaffDetail={
   client_id:string;id:string;name:string;email:string|null;phone:string|null;
   service_type:string|null;message:string;received_at:string;status:string;
-  status_changed_at:string|null;time_zone:string;role:"owner"|"manager"|"rep";
+  status_changed_at:string|null;time_zone:string;business_today:string;role:"owner"|"manager"|"rep";
   assignment_revision:number;
   notes:Array<{id:string;body:string;author_name:string;author_kind:string;created_at:string}>;
   followup:{revision:number;action:string;due:string;task:string}|null;
-  sale:{revision:number;stage?:string;estimate?:number|null;agreed?:number|null;reason?:string|null;outcome?:string|null}|null;
+  sale:{revision:number;requires_manager_correction:boolean;stage?:string;estimate?:number|null;agreed?:number|null;reason?:string|null;outcome?:string|null}|null;
 };
 export async function requireRehearsalStaffDetail(clientId:string,inquiryId:string){
   if(!connectRehearsalEnabled()||!isUuid(clientId)||!isUuid(inquiryId))notFound();
@@ -88,6 +88,6 @@ export async function requireRehearsalStaffDetail(clientId:string,inquiryId:stri
   const detail=response.data as StaffDetail|null;
   if(response.error||!detail||detail.client_id!==clientId||detail.id!==inquiryId||
      !["owner","manager","rep"].includes(detail.role)||!Array.isArray(detail.notes)||!connectTimeZone(detail.time_zone)||
-     !Number.isSafeInteger(detail.assignment_revision)||detail.assignment_revision<0)notFound();
+     !/^\d{4}-\d{2}-\d{2}$/.test(detail.business_today)||!Number.isSafeInteger(detail.assignment_revision)||detail.assignment_revision<0)notFound();
   return {supabase,detail};
 }
