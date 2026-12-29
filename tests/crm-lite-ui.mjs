@@ -15,6 +15,7 @@
 //     and reopen, a note under their own name; on a phone-sized screen.
 //   - Portal contact of client B: client A's inquiry is a 404.
 import assert from "node:assert/strict";
+import {verifyCanonicalContactImport} from "./connect-contact-import-ui.mjs";
 import { verifyConnectTemplatePreview } from "./connect-template-preview-check.mjs";
 import http from "node:http";
 import { createHmac } from "node:crypto";
@@ -907,6 +908,8 @@ try {
   await repPage.getByText("No assigned leads yet.").waitFor();
   assert.equal(sql(`select count(*) from connect_baseline_private.lead_assignments where inquiry_id='${manualId}'`),"2");
   ok("Sales team UI: actual separate manager and representative sign-ins, assignment/reload, assigned-only mobile read, denied other account, unassign and no broad portal grants");
+  await verifyCanonicalContactImport({team,other,managerPage,port,clientA:CLIENT_A,clientB:CLIENT_B,sql});
+  ok("Guided onboarding: authenticated canonical contact preview, duplicate/conflict review, explicit apply and reload, no consent/lead/alert, portal and staff denied");
   assert.equal(twilio.sent.length, 0, "no text was sent");
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);

@@ -393,3 +393,7 @@ psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connec
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_sales_team_rehearsal.test.sql"
 psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-product-staff-operations.sql" -o /dev/null
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_staff_operations_rehearsal.test.sql"
+
+# Canonical contact import preview/apply is isolated, never a production migration.
+psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-product-contact-import.sql" -o /dev/null
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_contact_import_rehearsal.test.sql"
