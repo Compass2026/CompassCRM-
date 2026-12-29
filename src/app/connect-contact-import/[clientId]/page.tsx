@@ -8,7 +8,8 @@ export default async function ContactImportPage({params}:{params:Promise<{client
   const {clientId}=await params;
   const {supabase,client}=await requireRehearsalAdmin(clientId);
   const {data,error}=await candidateRpc(supabase,"connect_baseline_read",{p_client:clientId});
-  const ready=!error&&parseBaseline(data);
+  const baseline=!error?parseBaseline(data):null;
+  const ready=baseline?.operationsEnabled&&baseline.contactImportEnabled;
   return <main className="min-h-screen bg-[#DCEEFF] p-4 text-[#112847] sm:p-8"><div className="mx-auto max-w-5xl space-y-5">
     <header className="rounded-2xl bg-[#112847] p-6 text-white">
       <Link href={"/connect-workspace/"+clientId} className="text-blue-100 underline">Back to workspace</Link>
@@ -16,6 +17,6 @@ export default async function ContactImportPage({params}:{params:Promise<{client
       <h1 className="mt-2 text-3xl font-bold">Contact import · {client.name}</h1>
       <p className="mt-1 text-blue-100">Preview, resolve conflicts, then explicitly approve newly created contact records only.</p>
     </header>
-    {ready?<ContactImportForm clientId={clientId}/>:<p role="alert" className="rounded-xl bg-white p-4">Prepare the isolated workspace before importing contacts.</p>}
+    {ready?<ContactImportForm clientId={clientId}/>:<p role="alert" className="rounded-xl bg-white p-4">{baseline?"Contact import awaits separate activation.":"Prepare the isolated workspace before importing contacts."}</p>}
     </div></main>;
 }

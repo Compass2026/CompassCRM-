@@ -29,6 +29,32 @@ select set_config('request.jwt.claims','{"role":"authenticated","sub":"00000000-
 select public.connect_baseline_prepare('00000000-0000-4000-b009-000000000001','America/Chicago');
 select public.connect_baseline_prepare('00000000-0000-4000-b009-000000000002','America/Chicago');
 select public.connect_baseline_prepare('00000000-0000-4000-b009-000000000003','America/Chicago');
+\if :{?connect_release_candidate}
+do $gate$ begin
+  begin perform public.connect_product_contact_import_preview(
+    '00000000-0000-4000-b009-000000000001',gen_random_uuid(),'[{"name":"Gate","email":"gate@example.test"}]'::jsonb);
+    raise exception 'unactivated contact import accepted';exception when insufficient_privilege then null;end;
+end $gate$;
+reset role;
+reset session authorization;
+update connect_baseline_private.baseline_settings set operations_enabled=true
+  where client_id in('00000000-0000-4000-b009-000000000001','00000000-0000-4000-b009-000000000002');
+set session authorization authenticator;
+set role authenticated;
+select set_config('request.jwt.claims','{"role":"authenticated","sub":"00000000-0000-4000-a000-000000000001"}',false);
+do $gate$ begin
+  begin perform public.connect_product_contact_import_preview(
+    '00000000-0000-4000-b009-000000000001',gen_random_uuid(),'[{"name":"Gate","email":"gate@example.test"}]'::jsonb);
+    raise exception 'ops-only gate allowed contact import';exception when insufficient_privilege then null;end;
+end $gate$;
+reset role;
+reset session authorization;
+update connect_baseline_private.baseline_settings set contact_import_enabled=true
+  where client_id in('00000000-0000-4000-b009-000000000001','00000000-0000-4000-b009-000000000002');
+set session authorization authenticator;
+set role authenticated;
+select set_config('request.jwt.claims','{"role":"authenticated","sub":"00000000-0000-4000-a000-000000000001"}',false);
+\endif
 do $$
 declare a constant uuid:='00000000-0000-4000-b009-000000000001';
   b constant uuid:='00000000-0000-4000-b009-000000000002';

@@ -16,6 +16,7 @@
 //   - Portal contact of client B: client A's inquiry is a 404.
 import assert from "node:assert/strict";
 import {verifyCanonicalContactImport} from "./connect-contact-import-ui.mjs";
+import {verifyServiceSmsInbox} from "./connect-service-sms-ui.mjs";
 import { verifyConnectTemplatePreview } from "./connect-template-preview-check.mjs";
 import http from "node:http";
 import { createHmac } from "node:crypto";
@@ -682,6 +683,13 @@ try {
   await team.getByRole("heading",{name:"Prepare workspace"}).waitFor();
   await team.getByLabel("Business time zone").selectOption("America/Chicago");
   await team.getByRole("button",{name:"Prepare workspace"}).click();
+  await team.getByRole("heading",{name:"Internal operations not enabled"}).waitFor();
+  assert.equal(await team.getByRole("button",{name:"Save manual lead"}).count(),0);
+  assert.equal(await team.getByRole("link",{name:"Import contacts"}).count(),0);
+  assert.equal(sql(`select (not operations_enabled and not contact_import_enabled and not outbound_enabled and not ai_actions_enabled and not billing_enabled)::text from connect_baseline_private.baseline_settings where client_id='${CLIENT_A}'`),"true");
+  // Privileged test-only approval of the exact isolated synthetic account.
+  sql(`update connect_baseline_private.baseline_settings set operations_enabled=true where client_id='${CLIENT_A}'`);
+  await team.reload({waitUntil:"networkidle"});
   await team.getByRole("heading",{name:"Add a lead"}).waitFor();
   await team.getByLabel("Contact name").fill("Synthetic persisted lead");
   await team.getByLabel("Email",{exact:true}).fill("persisted@example.test");
@@ -737,6 +745,10 @@ try {
   await team.goto(`${rehearsalBase}/${CLIENT_B}`,{waitUntil:"networkidle"});
   await team.getByLabel("Business time zone").selectOption("America/Los_Angeles");
   await team.getByRole("button",{name:"Prepare workspace"}).click();
+  await team.getByRole("heading",{name:"Internal operations not enabled"}).waitFor();
+  assert.equal(await team.getByRole("button",{name:"Save manual lead"}).count(),0);
+  sql(`update connect_baseline_private.baseline_settings set operations_enabled=true where client_id='${CLIENT_B}'`);
+  await team.reload({waitUntil:"networkidle"});
   await team.getByRole("heading",{name:"Add a lead"}).waitFor();
   await team.getByLabel("Contact name").fill("Synthetic Pacific lead");
   await team.getByLabel("Email",{exact:true}).fill("persisted@example.test");
@@ -808,6 +820,8 @@ try {
   const staffRow=managerPage.getByRole("listitem").filter({has:managerPage.getByRole("heading",{name:"Synthetic persisted lead",exact:true})});
   await staffRow.waitFor();
   await repPage.goto(`${staffBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  assert.equal(await repPage.getByRole("navigation",{name:"Compass workspaces"}).count(),0,"client rep cannot see internal switcher");
+  assert.equal(await managerPage.getByRole("navigation",{name:"Compass workspaces"}).count(),0,"client manager cannot see internal switcher");
   await repPage.getByRole("region",{name:"My lead queue"}).getByText("No assigned leads yet.").waitFor();
   await staffRow.getByLabel("Assign owner").selectOption(repMember);
   await staffRow.getByRole("button",{name:"Save assignment"}).click();
@@ -913,8 +927,32 @@ try {
   await repPage.getByText("No assigned leads yet.").waitFor();
   assert.equal(sql(`select count(*) from connect_baseline_private.lead_assignments where inquiry_id='${manualId}'`),"2");
   ok("Sales team UI: actual separate manager and representative sign-ins, assignment/reload, assigned-only mobile read, denied other account, unassign and no broad portal grants");
+  await team.goto(`http://localhost:${port}/connect-contact-import/${CLIENT_A}`,{waitUntil:"networkidle"});
+  await team.getByRole("alert").filter({hasText:"Contact import awaits separate activation."}).waitFor();
+  assert.equal(await team.getByRole("button",{name:"Preview contact import"}).count(),0);
+  assert.equal(sql(`select contact_import_enabled::text from connect_baseline_private.baseline_settings where client_id='${CLIENT_A}'`),"false");
+  // Separately authorize only the synthetic account for the import test.
+  sql(`update connect_baseline_private.baseline_settings set contact_import_enabled=true where client_id='${CLIENT_A}'`);
   await verifyCanonicalContactImport({team,other,managerPage,port,clientA:CLIENT_A,clientB:CLIENT_B,sql});
   ok("Canonical contact import: authenticated admin preview, dedup, conflict/invalid review, explicit apply, persisted contact and isolation, no consent/inquiry/alert");
+  // Fail-closed backout leaves canonical records and the original portal
+  // authorization intact; newly gated staff and import routes stop working.
+  sql(`update connect_baseline_private.baseline_settings set contact_import_enabled=false,operations_enabled=false where client_id='${CLIENT_A}'`);
+  await team.goto(`${rehearsalBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  await team.getByRole("heading",{name:"Internal operations not enabled"}).waitFor();
+  assert.equal(await team.getByRole("button",{name:"Save manual lead"}).count(),0);
+  await team.getByRole("region",{name:"Saved manual leads"}).getByText("Synthetic persisted lead",{exact:true}).waitFor();
+  const pausedStaff=await managerPage.goto(`${staffBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  assert.equal(pausedStaff.status(),404);
+  await team.goto(`http://localhost:${port}/connect-contact-import/${CLIENT_A}`,{waitUntil:"networkidle"});
+  await team.getByRole("alert").filter({hasText:"Contact import awaits separate activation."}).waitFor();
+  await portal.goto(`http://localhost:${port}/portal/inquiries?lead=${manualId}`,{waitUntil:"networkidle"});
+  await portal.getByRole("heading",{name:"Synthetic persisted lead",exact:true}).waitFor();
+  assert.equal(await sales.getByLabel("Agreed amount ($)").inputValue(),"5500.00");
+  assert.equal(sql(`select count(*) from notification_jobs where inquiry_id='${manualId}'`),"0");
+  ok("Exact static candidate browser: default-off gates, separate import activation, fail-closed backout retains canonical and legacy portal state");
+  await verifyServiceSmsInbox({team,other,managerPage,browser,port,sql});
+  ok("Internal synthetic service inbox: admin-only, scoped delivery states, foreign/staff/portal/anonymous denied; no send controls");
   assert.equal(twilio.sent.length, 0, "no text was sent");
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);
