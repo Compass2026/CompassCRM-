@@ -53,7 +53,7 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
   const closed = leads.filter(r=>salesStage(r)==="closed").length;
   const outcomes=rows.flatMap(r=>r.connect_sale?.outcome?[r.connect_sale.outcome.slice(0,7)]:[]);
   const months = Array.from(new Set([current, ...outcomes, ...rows.map(r => Date.parse(r.received_at))
-    .filter(t => t <= now).map(monthKey)])).sort().reverse();
+    .filter(t => t <= now).map(t => monthKey(t))])).sort().reverse();
   const metrics = [
     {label:"Inquiries", count:leads.length, method:""},
     {label:"Website forms", count:intake.forms, method:"Website form"},
