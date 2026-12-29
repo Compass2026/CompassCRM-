@@ -51,6 +51,13 @@ psql_as postgres -d sandbox -f "$ROOT/supabase/tests/sandbox/fixtures.sql" -o /d
 # keyword list: they run with the recorded exception, as the legacy SQL suites do.
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/core_keyword_legacy_exempt.sql" -o /dev/null
 psql_as postgres -d sandbox -f "$ROOT/supabase/tests/sandbox/${UI_FIXTURES:-tasks_ui_fixtures.sql}" -o /dev/null
+# The CRM workspace browser suite exercises the same candidate SQL
+# exclusively in this throwaway database; no production migration is loaded.
+if [ "${UI_SPEC:-}" = "tests/crm-lite-ui.mjs" ]; then
+  psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-provisioning.sql" -o /dev/null
+  psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-manual-intake.sql" -o /dev/null
+  psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-manual-intake-service-guard.sql" -o /dev/null
+fi
 # PostgREST connects as authenticator and switches to the JWT's role.
 # (the bootstrap creates it, as production has it)
 

@@ -182,7 +182,7 @@ ok("Intake: saved once per submission id under the source's client; separate inq
 const port = Number(process.env.CRM_LITE_UI_PORT ?? 3433);
 const base = `http://127.0.0.1:${port}`;
 const app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], {
-  env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: gatewayUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey, NEXT_TELEMETRY_DISABLED: "1" },
+  env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: gatewayUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey, NEXT_TELEMETRY_DISABLED: "1", COMPASS_CONNECT_REHEARSAL: "1" },
   stdio: ["ignore", "pipe", "pipe"],
 });
 let logs = "";
@@ -668,6 +668,58 @@ try {
   await portal.getByRole("heading",{name:"Archive contact 205",exact:true}).waitFor();
   assert.equal(await activity.getByText("Follow-up completed",{exact:true}).count(),0);
   ok("Connect opens a matching record older than the latest 200 without leaking another lead's history");
+
+  // New product-backed rehearsal: existing BHG-style acceptance above ran
+  // unchanged. These new writes only hit the isolated synthetic database.
+  const rehearsalBase = `http://localhost:${port}/connect-workspace`;
+  await team.goto(`${rehearsalBase}/${CLIENT_A}`, {waitUntil:"networkidle"});
+  await team.getByRole("heading",{name:"Prepare workspace"}).waitFor();
+  await team.getByLabel("Business time zone").selectOption("America/Chicago");
+  await team.getByRole("button",{name:"Prepare workspace"}).click();
+  await team.getByRole("heading",{name:"Add a lead"}).waitFor();
+  await team.getByLabel("Contact name").fill("Synthetic persisted lead");
+  await team.getByLabel("Email",{exact:true}).fill("persisted@example.test");
+  await team.getByLabel("Phone (international format)").fill("+12025550125");
+  await team.getByLabel("Service",{exact:true}).fill("Synthetic repair");
+  await team.getByLabel("Inquiry message").fill("Synthetic test request.");
+  await team.getByRole("button",{name:"Save manual lead"}).click();
+  await team.getByRole("status").filter({hasText:"Lead saved: Synthetic persisted lead"}).waitFor();
+  await team.reload({waitUntil:"networkidle"});
+  const savedManual=team.getByRole("region",{name:"Saved manual leads"});
+  await savedManual.getByText("Synthetic persisted lead",{exact:true}).waitFor();
+  const manualId=sql(`select id from inquiries where client_id='${CLIENT_A}' and name='Synthetic persisted lead'`);
+  assert.match(manualId,/^[a-f0-9-]{36}$/);
+  assert.equal(sql(`select count(*) from notification_jobs where inquiry_id='${manualId}'`),"0");
+  assert.equal(sql(`select s.kind from inquiries i join inquiry_sources s on s.id=i.source_id where i.id='${manualId}'`),"manual");
+  await savedManual.getByRole("link",{name:"Open lead"}).click();
+  await team.locator("[data-inquiry-message]").waitFor();
+  assert.equal(await team.locator("[data-inquiry-message]").innerText(),"Synthetic test request.");
+  assert.match(await team.locator("[data-inquiry-history]").innerText(),/Inquiry recorded manually/);
+  await other.goto(`${rehearsalBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  assert.equal(await other.getByRole("button",{name:"Save manual lead"}).count(),0,"a portal user cannot access the admin form");
+  const otherLead=await other.goto(`${base}/portal/inquiries/${manualId}`,{waitUntil:"networkidle"});
+  assert.equal(otherLead.status(),404);
+  await portal.setViewportSize({width:390,height:844});
+  await portal.goto(`http://localhost:${port}/portal/inquiries?lead=${manualId}`,{waitUntil:"networkidle"});
+  await portal.getByRole("heading",{name:"Synthetic persisted lead",exact:true}).waitFor();
+  await follow.getByLabel("Next step").fill("Call synthetic contact");
+  await follow.getByLabel("Due date (Central)").fill("2090-01-05");
+  await follow.getByRole("button",{name:"Schedule follow-up"}).click();
+  await follow.getByRole("button",{name:"Reschedule"}).waitFor();
+  await portal.reload({waitUntil:"networkidle"});
+  assert.equal(await follow.getByLabel("Next step").inputValue(),"Call synthetic contact");
+  await stage.selectOption("won");
+  await sales.getByLabel("Agreed amount ($)").fill("28500");
+  await saveSale("Won");
+  await portal.reload({waitUntil:"networkidle"});
+  assert.equal(await stage.inputValue(),"won");
+  assert.equal(await sales.getByLabel("Agreed amount ($)").inputValue(),"28500.00");
+  assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await pilotNav.getByText("Dashboard").click();
+  await totalBooked.waitFor();
+  assert.equal(await totalBooked.innerText(),"$28,500.00");
+  assert.equal(sql(`select count(*) from notification_jobs where inquiry_id='${manualId}'`),"0");
+  ok("Persistent prototype: admin creates lead, reload proves DB save; scoped portal reopens, saves followup and won $28,500 on mobile; other client denied and no alerts");
   assert.equal(twilio.sent.length, 0, "no text was sent");
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);

@@ -97,7 +97,7 @@ export function InquiryList({ basePath, rows, counts, q, status }: {
 }
 
 const EVENT_TEXT: Record<string, (e: EventRow) => string> = {
-  received: () => "Inquiry received from the website",
+  received: (e) => e.actor_kind === "team" ? "Inquiry recorded manually" : "Inquiry received from the website",
   status_changed: (e) => `Status: ${label(e.from_status)} → ${label(e.to_status)}`,
   note_added: () => "Note added",
 };
