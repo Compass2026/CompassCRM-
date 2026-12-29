@@ -857,8 +857,13 @@ try {
   await staffFollow.getByLabel("Next step").fill("Call after proposal");
   await staffFollow.getByLabel("Due date (Central)").fill("2090-01-05");
   await staffFollow.getByRole("button",{name:"Schedule follow-up"}).click();
-  await repPage.getByRole("status").filter({hasText:"Follow-up saved"}).waitFor();
+  // A prior completion can leave the same saved banner visible. Wait for
+  // the new authoritative revision before reloading, without retrying the write.
+  await staffFollow.getByRole("button",{name:"Reschedule follow-up"}).waitFor();
+  await staffFollow.getByText("Latest: scheduled · Call after proposal · 2090-01-05",{exact:true}).waitFor();
+  assert.equal(sql(`select count(*) from connect_followups where inquiry_id='${manualId}' and staff_actor_id='${repMember}'`),"2");
   await repPage.reload({waitUntil:"networkidle"});
+  await staffFollow.getByRole("button",{name:"Reschedule follow-up"}).waitFor();
   assert.equal(await staffFollow.getByLabel("Next step").inputValue(),"Call after proposal");
   await staffSales.getByLabel("Sales stage").selectOption("won");
   await staffSales.getByLabel("Agreed amount ($, won only)").fill("5500");
