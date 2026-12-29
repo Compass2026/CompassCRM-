@@ -15,6 +15,7 @@
 //     and reopen, a note under their own name; on a phone-sized screen.
 //   - Portal contact of client B: client A's inquiry is a 404.
 import assert from "node:assert/strict";
+import {verifyCanonicalContactImport} from "./connect-contact-import-ui.mjs";
 import { verifyConnectTemplatePreview } from "./connect-template-preview-check.mjs";
 import http from "node:http";
 import { createHmac } from "node:crypto";
@@ -888,9 +889,9 @@ try {
   // second staff-only history. The portal's owner remains authorized.
   await portal.goto(`http://localhost:${port}/portal/inquiries?lead=${manualId}`,{waitUntil:"networkidle"});
   await portal.getByRole("heading",{name:"Synthetic persisted lead",exact:true}).waitFor();
-  const oldPortalNote=portal.getByText("Actual staff browser note",{exact:true});
-  if(!(await oldPortalNote.isVisible()))await portal.getByText("Follow-up and internal notes",{exact:true}).click();
-  await oldPortalNote.waitFor();
+  // The note appears both in the notes drawer and the activity feed.
+  await portal.getByRole("region",{name:"Lead activity"}).getByText("Actual staff browser note",{exact:true}).waitFor();
+  await sales.waitFor();
   assert.equal(await stage.inputValue(),"won");
   assert.equal(await sales.getByLabel("Agreed amount ($)").inputValue(),"5500.00");
   await pilotNav.getByText("Dashboard").click();
@@ -912,6 +913,8 @@ try {
   await repPage.getByText("No assigned leads yet.").waitFor();
   assert.equal(sql(`select count(*) from connect_baseline_private.lead_assignments where inquiry_id='${manualId}'`),"2");
   ok("Sales team UI: actual separate manager and representative sign-ins, assignment/reload, assigned-only mobile read, denied other account, unassign and no broad portal grants");
+  await verifyCanonicalContactImport({team,other,managerPage,port,clientA:CLIENT_A,clientB:CLIENT_B,sql});
+  ok("Canonical contact import: authenticated admin preview, dedup, conflict/invalid review, explicit apply, persisted contact and isolation, no consent/inquiry/alert");
   assert.equal(twilio.sent.length, 0, "no text was sent");
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);
