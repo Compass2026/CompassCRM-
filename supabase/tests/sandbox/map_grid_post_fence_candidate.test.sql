@@ -38,11 +38,15 @@ begin
   update public.map_grid_checks set state='posting' where run_id=r2;
   select array_agg(id order by id) into ids2 from public.map_grid_checks where run_id=r2;
   if public.map_grid_authorize_post(r2,lease,ids2)->>'reason'<>'budget_cap' then raise exception 'daily cap bypassed'; end if;
+  update public.map_grid_post_gate set daily_checks=4,weekly_checks=4,daily_usd=0.006,weekly_usd=0.012;
+  if public.map_grid_authorize_post(r2,lease,ids2)->>'reason'<>'budget_cap' then raise exception 'USD cap bypassed'; end if;
   update public.map_grid_post_gate set daily_checks=4,daily_usd=0.012,weekly_checks=4,weekly_usd=0.012;
   -- Simulate unresolved history from an earlier completed run. An earlier
   -- week cannot be bypassed by changing the request key.
   update public.map_grid_checks set state='unknown' where id=ids[1];
   if public.map_grid_authorize_post(r2,lease,ids2)->>'reason'<>'historical_unknown' then raise exception 'past unknown bypassed'; end if;
+  update public.map_grid_checks set state='posting' where id=ids[1]; -- synthetic fixture only
+  if public.map_grid_authorize_post(r2,lease,ids2)->>'reason'<>'historical_unknown' then raise exception 'stale legacy posting bypassed'; end if;
   update public.map_grid_checks set state='queued' where id=ids[1]; -- synthetic fixture only
   permit:=public.map_grid_authorize_post(r2,lease,ids2); b:=(permit->>'batch_id')::uuid;
   perform public.map_grid_finish_post(b,jsonb_build_array(

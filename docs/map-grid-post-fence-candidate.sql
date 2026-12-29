@@ -27,7 +27,7 @@ create table public.map_grid_post_batches (
 );
 create unique index map_grid_post_single_pending on public.map_grid_post_batches ((true)) where state='reserved';
 create index map_grid_post_reserved_at on public.map_grid_post_batches(reserved_at);
-create index map_grid_checks_unresolved on public.map_grid_checks(id) where state='unknown';
+create index map_grid_checks_unresolved on public.map_grid_checks(run_id) where state in ('unknown','posting');
 alter table public.map_grid_post_gate enable row level security;
 alter table public.map_grid_post_batches enable row level security;
 revoke all on public.map_grid_post_gate,public.map_grid_post_batches from public,anon,authenticated,service_role;
@@ -43,7 +43,9 @@ begin
   if g.halt_reason is not null then return jsonb_build_object('allowed',false,'reason','circuit_open'); end if;
   if not (p_profile_id=any(g.approved_profiles)) or not exists(select 1 from public.map_grid_profiles where id=p_profile_id and enabled)
     then return jsonb_build_object('allowed',false,'reason','profile_not_approved'); end if;
-  if exists(select 1 from public.map_grid_checks where state='unknown')
+  if exists(select 1 from public.map_grid_checks where state='unknown') or
+     exists(select 1 from public.map_grid_checks c join public.map_grid_runs r on r.id=c.run_id
+       where c.state='posting' and (r.status<>'running' or r.lease_until<=clock_timestamp()))
     then return jsonb_build_object('allowed',false,'reason','historical_unknown'); end if;
   return jsonb_build_object('allowed',true);
 end $$;
@@ -52,7 +54,7 @@ create function public.map_grid_authorize_post(p_run_id uuid,p_lease timestamptz
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare g public.map_grid_post_gate; r public.map_grid_runs; policy jsonb;
   n integer:=cardinality(p_check_ids); batch uuid; reserve numeric;
-  day_start timestamptz; week_start timestamptz;
+  day_start timestamptz; week_start timestamptz; reserved_time timestamptz;
   day_checks bigint; week_checks bigint; day_usd numeric; week_usd numeric;
 begin
   if n is null or n not between 1 and 100 or
@@ -64,7 +66,7 @@ begin
   select * into strict r from public.map_grid_runs where id=p_run_id;
   policy:=public.map_grid_post_status(r.profile_id);
   if not (policy->>'allowed')::boolean then return policy; end if;
-  if r.status<>'running' or r.lease_until<>p_lease or r.lease_until<=clock_timestamp()
+  if p_lease is null or r.status<>'running' or r.lease_until<>p_lease or r.lease_until<=clock_timestamp()
     then return jsonb_build_object('allowed',false,'reason','lease_lost'); end if;
   if exists(select 1 from public.map_grid_post_batches where state='reserved')
     then return jsonb_build_object('allowed',false,'reason','busy'); end if;
@@ -75,8 +77,9 @@ begin
   -- current tariff are required BEFORE any live activation. Never refund a
   -- reservation automatically (even a provably not-sent reservation).
   reserve:=n*0.003;
-  day_start:=date_trunc('day',clock_timestamp() at time zone 'UTC') at time zone 'UTC';
-  week_start:=date_trunc('week',clock_timestamp() at time zone 'UTC') at time zone 'UTC';
+  reserved_time:=clock_timestamp();
+  day_start:=date_trunc('day',reserved_time at time zone 'UTC') at time zone 'UTC';
+  week_start:=date_trunc('week',reserved_time at time zone 'UTC') at time zone 'UTC';
   select coalesce(sum(cardinality(check_ids)),0),coalesce(sum(reserved_usd),0)
     into day_checks,day_usd from public.map_grid_post_batches where reserved_at>=day_start;
   select coalesce(sum(cardinality(check_ids)),0),coalesce(sum(reserved_usd),0)
@@ -84,8 +87,8 @@ begin
   if day_checks+n>g.daily_checks or week_checks+n>g.weekly_checks
     or day_usd+reserve>g.daily_usd or week_usd+reserve>g.weekly_usd
     then return jsonb_build_object('allowed',false,'reason','budget_cap'); end if;
-  insert into public.map_grid_post_batches(run_id,check_ids,reserved_usd)
-    values(r.id,p_check_ids,reserve) returning id into batch;
+  insert into public.map_grid_post_batches(run_id,check_ids,reserved_usd,reserved_at)
+    values(r.id,p_check_ids,reserve,reserved_time) returning id into batch;
   return jsonb_build_object('allowed',true,'batch_id',batch);
 end $$;
 
@@ -106,7 +109,7 @@ begin
   for receipts_record in select * from jsonb_to_recordset(p_receipts) as x(id uuid,state text,task_id text,cost numeric,error text)
   loop
     if receipts_record.state is null or receipts_record.state not in ('queued','unknown','failed','planned')
-      or receipts_record.cost is null or receipts_record.cost<0
+      or receipts_record.cost is null or receipts_record.cost<0 or receipts_record.cost::text in ('NaN','Infinity','-Infinity')
       or (receipts_record.state='queued' and (receipts_record.task_id is null or length(receipts_record.task_id)=0))
       or (receipts_record.state<>'queued' and receipts_record.task_id is not null)
       or (receipts_record.state in ('planned','failed','unknown') and receipts_record.cost<>0)

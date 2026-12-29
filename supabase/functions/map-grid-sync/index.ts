@@ -105,14 +105,14 @@ Deno.serve(async (req: Request) => {
         { error: "DataForSEO is not configured" },
         { status: 503 },
       );
-    const dfs = async (path: string, payload?: unknown) => {
+    const dfsGet = async (path: string) => {
       const response = await fetch(`${BASE}${path}`, {
-        method: payload ? "POST" : "GET",
+        method: "GET",
         headers: {
           Authorization: `Basic ${btoa(`${login}:${password}`)}`,
           "Content-Type": "application/json",
         },
-        ...(payload ? { body: JSON.stringify(payload) } : {}),
+        redirect: "error",
         signal: AbortSignal.timeout(20000),
       });
       if (!response.ok) throw Error(`DataForSEO HTTP ${response.status}`);
@@ -228,7 +228,7 @@ Deno.serve(async (req: Request) => {
         const permit = must(await db.rpc("map_grid_authorize_post", {
           p_run_id: run.id, p_lease: lease, p_check_ids: ids,
         })) as { allowed: boolean; batch_id?: string; reason?: string };
-        if (!permit?.allowed || typeof permit.batch_id !== "string") {
+        if (permit?.allowed !== true || typeof permit.batch_id !== "string" || permit.batch_id.length === 0) {
           must(await db.from("map_grid_checks").update({ state: "planned" })
             .in("id", ids).eq("state", "posting"));
           if (permit?.reason !== "busy")
@@ -257,7 +257,7 @@ Deno.serve(async (req: Request) => {
     };
     const collectCheck = async (run: Run, check: QueuedCheck) => {
       try {
-        const response = await dfs(
+        const response = await dfsGet(
           `/task_get/advanced/${encodeURIComponent(check.task_id)}`,
         );
         const task = response.tasks.length === 1 ? response.tasks[0] : null;
@@ -513,7 +513,7 @@ Deno.serve(async (req: Request) => {
       );
       validateGrid(profile as GridConfig);
       const gate = must(await db.rpc("map_grid_post_status", { p_profile_id: profileId })) as { allowed: boolean; reason?: string };
-      if (!gate?.allowed) throw Error(`Paid grid submission held: ${gate?.reason ?? "guard_unavailable"}`);
+      if (gate?.allowed !== true) throw Error(`Paid grid submission held: ${gate?.reason ?? "guard_unavailable"}`);
       const { data, error } = await db.rpc("map_grid_start", {
         p_profile_id: profileId,
         p_request_key: key,

@@ -170,6 +170,7 @@ export function MapGridDashboard({
   const selectPoint = useCallback((c: GridCheck) => setSelectedId(c.id), []);
   const metrics = gridMetrics(inRadius);
   const totalCost = checks.reduce((s, c) => s + Number(c.cost), 0);
+  const uncertainChecks = checks.filter((c) => c.state === "unknown" || c.state === "posting").length;
   // The next scan freezes the profile as it is now, not the scan on screen.
   const next = scanPreview(profile.config);
   const nextGeometry = usableGeometry(profile.config);
@@ -518,8 +519,10 @@ export function MapGridDashboard({
             "Data cost, whole scan",
             source === "brightlocal"
               ? "Not available"
-              : `$${totalCost.toFixed(3)}`,
-            "Provider charges recorded so far",
+              : uncertainChecks > 0 ? "Total unknown" : `${totalCost.toFixed(3)}`,
+            source === "brightlocal" ? "Imported baseline" : uncertainChecks > 0
+              ? `${totalCost.toFixed(3)} recorded · ${uncertainChecks} unresolved · reconciliation required`
+              : "Provider charges recorded so far",
           ],
         ].map(([label, value, note]) => (
           <div key={label} className="rounded-2xl border bg-card p-4">
