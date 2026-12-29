@@ -28,7 +28,11 @@ set session authorization authenticator;
 set role authenticated;
 select set_config('request.jwt.claims','{"role":"authenticated","sub":"00000000-0000-4000-a000-000000000001"}',false);
 select public.connect_baseline_prepare('00000000-0000-4000-b001-0000000000ca','America/Chicago');
+\if :{?connect_release_candidate}
+select public.connect_baseline_prepare('00000000-0000-4000-b001-0000000000cb','America/Los_Angeles');
+\else
 select public.connect_baseline_prepare('00000000-0000-4000-b001-0000000000cb','America/Chicago');
+\endif
 \if :{?connect_release_candidate}
 -- Preparing an actual account does not enable operations. No authenticated
 -- role can turn the activation switches on directly.
@@ -123,3 +127,35 @@ begin
  if exists(select 1 from public.inquiries where id in(lead_a,lead_b) and email_status<>'not_reported') then raise exception 'fabricated email outcome'; end if;
 end $$;
 select 'Compass Connect real-schema manual → follow-up → won rehearsal passed' as result;
+
+\if :{?connect_release_candidate}
+-- Real legacy portal sale date validation must use the prepared account
+-- timezone. 06:30 UTC is a new Central day and an earlier Pacific day
+-- regardless of daylight saving, relative to the synthetic replay clock.
+update public.inquiries set received_at=(date_trunc('day',now() at time zone 'UTC')-interval '2 days'+interval '6 hours 30 minutes') at time zone 'UTC',
+  submitted_at=(date_trunc('day',now() at time zone 'UTC')-interval '2 days'+interval '6 hours 30 minutes') at time zone 'UTC'
+  where id=(select (v->>'inquiry_id')::uuid from baseline_replay.saved where k='b');
+insert into baseline_replay.saved select 'pacific_day',jsonb_build_object('day',(received_at at time zone 'America/Los_Angeles')::date,
+  'central',(received_at at time zone 'America/Chicago')::date) from public.inquiries
+  where id=(select (v->>'inquiry_id')::uuid from baseline_replay.saved where k='b');
+set session authorization authenticator;
+set role authenticated;
+select set_config('request.jwt.claims','{"role":"authenticated","sub":"00000000-0000-4000-a001-0000000000cb"}',false);
+do $date$
+declare lid uuid;d date;central date;rev integer;
+begin
+  select (v->>'inquiry_id')::uuid into lid from baseline_replay.saved where k='b';
+  select (v->>'day')::date,(v->>'central')::date into d,central from baseline_replay.saved where k='pacific_day';
+  if central<>d+1 then raise exception 'Pacific test boundary wrong';end if;
+  rev:=public.crm_connect_sale(lid,0,'new',null,'won',null,220000,null,d,false);
+  if rev<>1 then raise exception 'Pacific date sale not recorded';end if;
+end $date$;
+reset role;
+reset session authorization;
+do $date$ begin
+  if not exists(select 1 from public.connect_sales s where s.inquiry_id=(select (v->>'inquiry_id')::uuid from baseline_replay.saved where k='b')
+    and s.outcome_on=(select (v->>'day')::date from baseline_replay.saved where k='pacific_day') and s.agreed_cents=220000) then
+    raise exception 'canonical Pacific date not preserved';end if;
+end $date$;
+select 'Static candidate real legacy portal Pacific day-boundary sale verified' as result;
+\endif

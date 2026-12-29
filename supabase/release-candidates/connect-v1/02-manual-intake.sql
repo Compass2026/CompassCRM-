@@ -309,3 +309,70 @@ end $function$;
 
 revoke all on function public.crm_ingest_inquiry(jsonb),public.crm_inquiry_source(text),public.crm_record_token_issued(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.crm_ingest_inquiry(jsonb),public.crm_inquiry_source(text),public.crm_record_token_issued(uuid,uuid) to service_role;
+
+-- Preserve exact existing legacy sale behavior and roles, but both outcome
+-- bounds follow the validated tenant business zone when explicitly prepared.
+-- No baseline configuration exists for untouched legacy pilot tenants, which
+-- therefore retain the original hardcoded Central fallback.
+do $check$ begin
+  if (select md5(prosrc) from pg_proc where oid='public.crm_connect_sale(uuid,integer,text,timestamptz,text,bigint,bigint,text,date,boolean)'::regprocedure) is distinct from '40400bafb848905290f4e7fde45f4363'
+    then raise exception 'connect production legacy sale drift';end if;
+end $check$;
+CREATE OR REPLACE FUNCTION public.crm_connect_sale(p_inquiry uuid, p_revision integer, p_status text, p_changed timestamp with time zone, p_stage text, p_estimate bigint, p_agreed bigint, p_reason text, p_outcome date, p_distinct boolean)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  lead record;
+  prev public.connect_sales%rowtype;
+  target text;
+  changed timestamptz;
+begin
+  -- Serialize bookings in the workspace, including simultaneous saves on repeat contacts.
+  select i.*,u.id as actor into lead from public.inquiries i
+    join public.crm_lite_settings s on s.client_id=i.client_id and s.enabled and s.portal_enabled and s.workspace_enabled
+    join public.connect_pilot_access a on a.client_id=i.client_id
+    join public.portal_users u on u.id=a.portal_user_id and u.client_id=a.client_id
+    where i.id=p_inquiry and i.client_id=public.portal_client_id()
+      and u.auth_user_id=auth.uid() and u.is_active and u.access_scope='leads_only'
+    for update of i,s;
+  if not found then raise exception 'sale_unavailable' using errcode='42501'; end if;
+  select * into prev from public.connect_sales where inquiry_id=lead.id and client_id=lead.client_id
+    order by revision desc limit 1;
+  if p_revision is distinct from coalesce(prev.revision,0) or p_status is distinct from lead.status
+    or p_changed is distinct from lead.status_changed_at then
+    raise exception 'sale_changed' using errcode='40001';
+  end if;
+  p_reason := nullif(btrim(p_reason),'');
+  if p_stage is null or p_stage not in ('new','contacted','estimate','won','lost')
+    or (p_stage='estimate' and p_estimate is null)
+    or (p_stage='won')<>(p_agreed is not null)
+    or (p_stage='lost')<>(p_reason is not null)
+    or (p_stage in ('won','lost'))<>(p_outcome is not null)
+    or p_outcome < (lead.received_at at time zone coalesce((select b.time_zone from connect_baseline_private.baseline_settings b where b.client_id=lead.client_id),'America/Chicago'))::date
+    or p_outcome > (now() at time zone coalesce((select b.time_zone from connect_baseline_private.baseline_settings b where b.client_id=lead.client_id),'America/Chicago'))::date
+    or p_estimate not between 1 and 99999999999 or p_agreed not between 1 and 99999999999
+    or length(p_reason)>200 then raise exception 'invalid_sale' using errcode='22023'; end if;
+  if p_stage='won' and p_distinct is not true and exists(
+    select 1 from public.inquiries i
+    join lateral (select * from public.connect_sales x where x.inquiry_id=i.id
+      and x.client_id=i.client_id order by revision desc limit 1) last_sale on true
+    where i.client_id=lead.client_id and i.id<>lead.id and i.status='closed'
+      and last_sale.stage='won' and last_sale.status_at is not distinct from i.status_changed_at
+      and ((nullif(i.phone_e164,'')=lead.phone_e164)
+        or lower(nullif(btrim(i.email),''))=lower(btrim(lead.email)))
+  ) then raise exception 'possible_duplicate' using errcode='22023'; end if;
+  target := case when p_stage in ('won','lost') then 'closed'
+    when p_stage='estimate' then 'contacted' else p_stage end;
+  -- Preserve CRM history, authorization and follow-up pause behavior.
+  perform public.crm_inquiry_set_status(lead.id,target,lead.status);
+  select status_changed_at into changed from public.inquiries where id=lead.id;
+  insert into public.connect_sales(inquiry_id,client_id,actor_id,revision,stage,
+    estimate_cents,agreed_cents,loss_reason,outcome_on,status_at)
+    values(lead.id,lead.client_id,lead.actor,p_revision+1,p_stage,p_estimate,p_agreed,p_reason,p_outcome,changed);
+  return p_revision+1;
+end $function$;
+revoke all on function public.crm_connect_sale(uuid,integer,text,timestamptz,text,bigint,bigint,text,date,boolean) from public,anon;
+grant execute on function public.crm_connect_sale(uuid,integer,text,timestamptz,text,bigint,bigint,text,date,boolean) to authenticated,service_role;
