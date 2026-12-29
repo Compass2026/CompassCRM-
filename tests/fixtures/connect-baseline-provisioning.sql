@@ -1,7 +1,7 @@
 -- Candidate implementation for isolated migration rehearsal only.
 -- Not installed in production. Existing Connect pilot access and CRM tables remain unchanged.
 create schema if not exists connect_baseline_private;
-revoke all on schema connect_baseline_private from public, anon, authenticated;
+revoke all on schema connect_baseline_private from public, anon, authenticated, service_role;
 
 create table connect_baseline_private.baseline_settings (
   client_id uuid primary key references public.clients(id) on delete cascade,
@@ -14,7 +14,7 @@ create table connect_baseline_private.baseline_settings (
   billing_enabled boolean not null default false check (not billing_enabled)
 );
 alter table connect_baseline_private.baseline_settings enable row level security;
-revoke all on connect_baseline_private.baseline_settings from public, anon, authenticated;
+revoke all on connect_baseline_private.baseline_settings from public, anon, authenticated, service_role;
 
 -- Internal setup is idempotent and cannot grant portal membership, connect a
 -- channel, mutate a customer record, or change an existing configuration.
@@ -76,8 +76,8 @@ begin
     'state','prepared_not_activated');
 end
 $$;
-revoke all on function connect_baseline_private.prepare_baseline(uuid,text) from public, anon, authenticated;
-revoke all on function connect_baseline_private.read_baseline(uuid) from public, anon, authenticated;
+revoke all on function connect_baseline_private.prepare_baseline(uuid,text) from public, anon, authenticated, service_role;
+revoke all on function connect_baseline_private.read_baseline(uuid) from public, anon, authenticated, service_role;
 -- Invoker RPC wrappers call only exact, authorization-checking private functions.
 grant usage on schema connect_baseline_private to authenticated;
 grant execute on function connect_baseline_private.prepare_baseline(uuid,text) to authenticated;
@@ -88,7 +88,7 @@ as $$ select connect_baseline_private.prepare_baseline(p_client,p_time_zone) $$;
 create function public.connect_baseline_read(p_client uuid)
 returns jsonb language sql stable security invoker set search_path=pg_catalog,pg_temp
 as $$ select connect_baseline_private.read_baseline(p_client) $$;
-revoke all on function public.connect_baseline_prepare(uuid,text) from public, anon, authenticated;
-revoke all on function public.connect_baseline_read(uuid) from public, anon, authenticated;
+revoke all on function public.connect_baseline_prepare(uuid,text) from public, anon, authenticated, service_role;
+revoke all on function public.connect_baseline_read(uuid) from public, anon, authenticated, service_role;
 grant execute on function public.connect_baseline_prepare(uuid,text) to authenticated;
 grant execute on function public.connect_baseline_read(uuid) to authenticated;

@@ -11,7 +11,7 @@ test("admin manual intake uses canonical tenant records; retries, conflicts and 
    adminId=crypto.randomUUID(),staffId=crypto.randomUUID(),portalId=crypto.randomUUID(),request=crypto.randomUUID();
  try{
   await db.exec(String.raw`
-    create role anon;create role authenticated;create schema auth;
+    create role anon;create role authenticated;create role service_role;create schema auth;
     create function auth.uid() returns uuid language sql as $$select nullif(current_setting('sandbox.actor',true),'')::uuid$$;
     grant usage on schema auth to anon,authenticated;
     create table public.clients(id uuid primary key);

@@ -10,7 +10,7 @@ test("persistent baseline candidate is scoped, idempotent, inactive by default a
     memberA=crypto.randomUUID(),memberB=crypto.randomUUID(),adminId=crypto.randomUUID(),staffId=crypto.randomUUID();
   try {
     await db.exec(`
-      create role anon; create role authenticated; create schema auth;
+      create role anon; create role authenticated; create role service_role; create schema auth;
       create function auth.uid() returns uuid language sql as $$select nullif(current_setting('sandbox.actor',true),'')::uuid$$;
       grant usage on schema auth to anon,authenticated;
       create table public.clients(id uuid primary key);

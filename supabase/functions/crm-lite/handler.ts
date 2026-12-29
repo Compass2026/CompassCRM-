@@ -208,7 +208,7 @@ export function createCrmLite(deps: {
         const sourceId = String(body.source_id ?? "");
         if (!UUID.test(sourceId)) return reply(400, { error: "source_id" });
         const source = await store.source(sourceId);
-        if (!source) return reply(404, { error: "no such source" });
+        if (!source || typeof source.secret_name !== "string" || !/^CRM_INTAKE_[A-Z0-9_]{3,80}$/.test(source.secret_name)) return reply(404, { error: "no such source" });
         const value = token();
         await store.setSecret(source.secret_name, value);
         await store.recordTokenIssued(source.id, who.member);

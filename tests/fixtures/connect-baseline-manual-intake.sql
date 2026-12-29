@@ -22,7 +22,7 @@ begin
 end $$;
 create trigger manual_source_immutable before update on public.inquiry_sources
 for each row execute function connect_baseline_private.guard_manual_source();
-revoke all on function connect_baseline_private.guard_manual_source() from public,anon,authenticated;
+revoke all on function connect_baseline_private.guard_manual_source() from public,anon,authenticated,service_role;
 
 create function connect_baseline_private.create_manual_lead(
   p_client uuid,p_request uuid,p_name text,p_email text,p_phone text,p_service text,p_message text)
@@ -106,10 +106,10 @@ begin
   -- No alert jobs, consent, email outcomes, calls, or external provider effects.
   return jsonb_build_object('inquiry_id',v_inquiry,'contact_id',v_contact,'duplicate',false);
 end $$;
-revoke all on function connect_baseline_private.create_manual_lead(uuid,uuid,text,text,text,text,text) from public,anon,authenticated;
+revoke all on function connect_baseline_private.create_manual_lead(uuid,uuid,text,text,text,text,text) from public,anon,authenticated,service_role;
 grant execute on function connect_baseline_private.create_manual_lead(uuid,uuid,text,text,text,text,text) to authenticated;
 create function public.connect_baseline_manual_lead(p_client uuid,p_request uuid,p_name text,p_email text,p_phone text,p_service text,p_message text)
 returns jsonb language sql security invoker set search_path=pg_catalog,pg_temp
 as $$select connect_baseline_private.create_manual_lead(p_client,p_request,p_name,p_email,p_phone,p_service,p_message)$$;
-revoke all on function public.connect_baseline_manual_lead(uuid,uuid,text,text,text,text,text) from public,anon,authenticated;
+revoke all on function public.connect_baseline_manual_lead(uuid,uuid,text,text,text,text,text) from public,anon,authenticated,service_role;
 grant execute on function public.connect_baseline_manual_lead(uuid,uuid,text,text,text,text,text) to authenticated;
