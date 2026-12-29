@@ -397,3 +397,7 @@ psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_staff
 # Canonical contact import preview/apply is isolated, never a production migration.
 psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-product-contact-import.sql" -o /dev/null
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_contact_import_rehearsal.test.sql"
+
+# Internal Compass service SMS: isolated, no production migration or provider.
+psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-service-sms.sql" -o /dev/null
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_service_sms_rehearsal.test.sql"

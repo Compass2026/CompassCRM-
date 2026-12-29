@@ -16,6 +16,7 @@
 //   - Portal contact of client B: client A's inquiry is a 404.
 import assert from "node:assert/strict";
 import {verifyCanonicalContactImport} from "./connect-contact-import-ui.mjs";
+import {verifyServiceSmsInbox} from "./connect-service-sms-ui.mjs";
 import { verifyConnectTemplatePreview } from "./connect-template-preview-check.mjs";
 import http from "node:http";
 import { createHmac } from "node:crypto";
@@ -915,6 +916,8 @@ try {
   ok("Sales team UI: actual separate manager and representative sign-ins, assignment/reload, assigned-only mobile read, denied other account, unassign and no broad portal grants");
   await verifyCanonicalContactImport({team,other,managerPage,port,clientA:CLIENT_A,clientB:CLIENT_B,sql});
   ok("Canonical contact import: authenticated admin preview, dedup, conflict/invalid review, explicit apply, persisted contact and isolation, no consent/inquiry/alert");
+  await verifyServiceSmsInbox({team,other,managerPage,browser,port,sql});
+  ok("Internal synthetic service inbox: admin-only, scoped delivery states, foreign/staff/portal/anonymous denied; no send controls");
   assert.equal(twilio.sent.length, 0, "no text was sent");
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);
