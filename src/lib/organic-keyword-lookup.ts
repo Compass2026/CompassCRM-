@@ -79,7 +79,7 @@ export function organicKeywordLookup(input:{client:RankSiteClient;keywords:Repor
       result.push({key:k.id+"-"+key,keyword:k.keyword,site,
         market:loc?loc.name+(loc.is_active===false?" (inactive market)":""):"Unresolved recorded market",
         requestedMarket:k.city,latest:current,previous:prior,
-        movement:prev&&prior?compare(prior,current,prev,latest,host,!!loc,runMap):"Awaiting a second check",
+        movement:prev&&prior?compare(prior,current,prev,latest,host,runMap,!!loc):"Awaiting a second check",
         freshness:(old?"Stale · ":"")+(run?.status==="complete"?"Complete recorded run":run?"Run "+run.status:"Run receipt unavailable")});
     }
   }
