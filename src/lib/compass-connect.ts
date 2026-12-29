@@ -1,3 +1,5 @@
+import { businessDay, CONNECT_LEGACY_TIMEZONE, connectTimeZone } from "./connect-business-time.ts";
+
 export type Article = { title: string; url: string; date: string; site: string; image?: string };
 
 // The database decides membership. Missing or incompatible projections keep
@@ -19,27 +21,23 @@ export function connectArticles(value: unknown): Article[] | null {
   return articles;
 }
 
-const central = new Intl.DateTimeFormat("en-US", {
-  year: "numeric", month: "2-digit", timeZone: "America/Chicago",
-});
-
-export function monthKey(time: number) {
-  const parts = central.formatToParts(time);
-  return parts.find(p => p.type === "year")!.value + "-" +
-    parts.find(p => p.type === "month")!.value;
+export function monthKey(time: number, timeZone = CONNECT_LEGACY_TIMEZONE) {
+  return businessDay(time, timeZone).slice(0, 7);
 }
 
-export function monthLabel(key: string) {
+export function monthLabel(key: string, timeZone = CONNECT_LEGACY_TIMEZONE) {
+  const valid = connectTimeZone(timeZone);
+  if (!valid) throw new RangeError("Invalid business timezone");
   return new Date(key + "-01T12:00:00Z").toLocaleDateString("en-US", {
-    month: "long", year: "numeric", timeZone: "America/Chicago",
+    month: "long", year: "numeric", timeZone: valid,
   });
 }
 
 type Entry = { received_at: string; status: string };
-export function monthRows<T extends Entry>(rows: T[], month: string, now: number) {
+export function monthRows<T extends Entry>(rows: T[], month: string, now: number, timeZone = CONNECT_LEGACY_TIMEZONE) {
   return rows.filter(row => {
     const at = Date.parse(row.received_at);
-    return at <= now && monthKey(at) === month;
+    return at <= now && monthKey(at, timeZone) === month;
   });
 }
 
