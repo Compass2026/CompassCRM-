@@ -45,12 +45,12 @@ insert into baseline_replay.saved select 'manual_source',jsonb_build_object('id'
  from public.inquiry_sources where kind='manual' and client_id='00000000-0000-4000-b001-0000000000ca';
 insert into baseline_replay.saved select 'admin_actor',jsonb_build_object('id',id) from public.team_members
  where auth_user_id='00000000-0000-4000-a000-000000000001';
-do $ begin
+do $$ begin
  if has_function_privilege('service_role','public.connect_baseline_manual_lead(uuid,uuid,text,text,text,text,text)','execute')
  or has_function_privilege('anon','public.connect_baseline_prepare(uuid,text)','execute')
  or has_function_privilege('service_role','public.connect_baseline_read(uuid)','execute')
  then raise exception 'baseline RPC privilege leaked'; end if;
-end $;
+end $$;
 -- Existing service-role source lookup and receipt/duplicate routes must all reject manual.
 set session authorization authenticator;
 set role service_role;
