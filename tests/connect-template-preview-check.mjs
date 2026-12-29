@@ -19,6 +19,9 @@ export async function verifyConnectTemplatePreview(page,base,shot){
     assert.match(await accountability.innerText(),/unassigned\s+1/i);
     await scorecard.getByRole("heading",{name:"Manager scorecard"}).waitFor();
     assert.match(await scorecard.innerText(),/Booked revenue/);
+    await scorecard.getByText("Customer wait from intake: 18 min",{exact:true}).waitFor();
+    await scorecard.getByText("5 verified first outreach · 3 no recorded response · 0 unknown",{exact:true}).waitFor();
+    assert.equal(await scorecard.getByText("Mean from assignment",{exact:true}).count(),2);
     assert.match(await briefing.innerText(),/2\s*overdue/i);
     await briefing.getByRole("button",{name:"Open Trek"}).click();
     await page.getByText("Good afternoon. Here’s where to focus.",{exact:true}).waitFor();
@@ -31,6 +34,7 @@ export async function verifyConnectTemplatePreview(page,base,shot){
     await nav.getByRole("button",{name:"Dashboard",exact:true}).click();
     assert.match(await accountability.innerText(),/unassigned\s+0/i);
     assert.match(await accountability.innerText(),/response overdue\s+2/i,"reassignment must not reset the response deadline");
+    await scorecard.getByText("Customer wait from intake: 18 min",{exact:true}).waitFor();
     await shot(page,"connect-flagship-accountability-desktop");
     await page.getByRole("button",{name:"Demo settings"}).click();
     await onboarding.getByRole("heading",{name:"Guided onboarding"}).waitFor();
