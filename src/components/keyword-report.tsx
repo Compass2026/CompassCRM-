@@ -7,6 +7,8 @@ import {
 import { gridMetrics, withinRadius, type GridConfig } from "@/lib/map-grid";
 import { SOURCE_POLICY, type IntegrationEvidence } from "@/lib/integration-health";
 import type { loadKeywordReport } from "@/lib/keyword-report-data";
+import { organicKeywordLookup } from "@/lib/organic-keyword-lookup";
+import { OrganicKeywordLookup } from "@/components/organic-keyword-lookup";
 
 type Data = NonNullable<Awaited<ReturnType<typeof loadKeywordReport>>["data"]>;
 const TZ = "America/Chicago";
@@ -58,6 +60,7 @@ export function KeywordReport({ data, now, clientId }: { data: Data; now: string
   const { scope } = data;
   const siteHost = scope.siteHost;
   const report = keywordReport({ keywords: data.keywords, observations: data.observations, runs: data.runs, siteHost, now });
+  const lookupRows=organicKeywordLookup({client:data.rankClient,keywords:data.keywords,observations:data.observations,runs:data.runs,locations:data.locations,now});
   const { cohort, perRun } = report;
   const base = perRun.find(p => p.run.id === cohort.baselineRun?.id), last = perRun.at(-1);
   const earlyRuns = perRun.filter(p => p.beforeBaseline);
@@ -138,7 +141,7 @@ export function KeywordReport({ data, now, clientId }: { data: Data; now: string
       <p className="text-[10px] font-bold uppercase tracking-[.22em] text-blue-200">Pilot report · for team review · not sent to the client</p>
       <h2 className="mt-3 text-3xl font-semibold tracking-tight text-white">{data.client.name}: keywords to results</h2>
       <p className="mt-2 max-w-3xl text-sm text-blue-100/80">Built only from stored provider records. Opening this page calls no provider and starts no scan. Website rank, Google Maps rank and Search Console average position are separate measurements and are never mixed.</p>
-      <div className="mt-5 flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-white/10 px-3 py-1">Website {siteHost ?? "unresolved"}</span><span className="rounded-full bg-white/10 px-3 py-1">Read {stamp(now)}</span><Link href={`/clients/${clientId}/maps`} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1">Maps dashboard <ArrowUpRight className="size-3"/></Link><Link href={`/clients/${clientId}/growth`} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1">Growth dashboard <ArrowUpRight className="size-3"/></Link></div>
+      <div className="mt-5 flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-white/10 px-3 py-1">Website {siteHost ?? "unresolved"}</span><span className="rounded-full bg-white/10 px-3 py-1">Read {stamp(now)}</span><a href="#rank-lookup" className="inline-flex min-h-11 items-center rounded-xl bg-[#C64B10] px-4 py-2 font-bold text-white">Search organic ranks</a><Link href={`/clients/${clientId}/maps`} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1">Maps dashboard <ArrowUpRight className="size-3"/></Link><Link href={`/clients/${clientId}/growth`} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1">Growth dashboard <ArrowUpRight className="size-3"/></Link></div>
     </div>
 
     {scope.problems.brands && <Unavailable reason={scope.problems.brands}/>}
@@ -153,6 +156,8 @@ export function KeywordReport({ data, now, clientId }: { data: Data; now: string
       </ul>
       {nextActions.length > 0 && <><h4 className="mt-5 text-sm font-semibold text-navy-900">Next actions</h4><ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-slate-700">{nextActions.map(a => <li key={a}>{a}</li>)}</ol></>}
     </Section>
+
+    <OrganicKeywordLookup clientName={data.client.name} rows={lookupRows}/>
 
     <Section id="health" kicker="Source health" title="What each number is based on">
       <Table caption="Source health" head={["Source", "Observation window", "Last successful refresh", "Last failed or partial attempt", "Schedule", "Status"]} rows={sources}/>
