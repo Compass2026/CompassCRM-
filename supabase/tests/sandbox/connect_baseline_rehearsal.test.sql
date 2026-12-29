@@ -29,6 +29,30 @@ set role authenticated;
 select set_config('request.jwt.claims','{"role":"authenticated","sub":"00000000-0000-4000-a000-000000000001"}',false);
 select public.connect_baseline_prepare('00000000-0000-4000-b001-0000000000ca','America/Chicago');
 select public.connect_baseline_prepare('00000000-0000-4000-b001-0000000000cb','America/Chicago');
+\if :{?connect_release_candidate}
+-- Preparing an actual account does not enable operations. No authenticated
+-- role can turn the activation switches on directly.
+do $gate$
+declare c uuid:='00000000-0000-4000-b001-0000000000ca';r jsonb;
+begin
+  r:=public.connect_baseline_read(c);
+  if r->>'operations_enabled' is distinct from 'false' or r->>'contact_import_enabled' is distinct from 'false'
+     or r->>'outbound_enabled' is distinct from 'false' then raise exception 'prepared baseline active by default';end if;
+  begin perform public.connect_baseline_manual_lead(c,gen_random_uuid(),'Gate check','gate@example.test',null,null,'blocked');
+    raise exception 'unactivated manual intake accepted';exception when insufficient_privilege then null;end;
+  begin update connect_baseline_private.baseline_settings set operations_enabled=true where client_id=c;
+    raise exception 'authenticated activation accepted';exception when insufficient_privilege then null;end;
+end $gate$;
+reset role;
+reset session authorization;
+-- Isolated test only: simulate separately approved, privileged synthetic
+-- internal operations activation after installation of all four stages.
+update connect_baseline_private.baseline_settings set operations_enabled=true
+  where client_id in('00000000-0000-4000-b001-0000000000ca','00000000-0000-4000-b001-0000000000cb');
+set session authorization authenticator;
+set role authenticated;
+select set_config('request.jwt.claims','{"role":"authenticated","sub":"00000000-0000-4000-a000-000000000001"}',false);
+\endif
 insert into baseline_replay.saved values ('a',public.connect_baseline_manual_lead(
  '00000000-0000-4000-b001-0000000000ca','00000000-0000-4000-d001-000000000001','Synthetic caller','baseline-lead@example.test','+12025550125','Repair','Synthetic lead'));
 insert into baseline_replay.saved values ('b',public.connect_baseline_manual_lead(
