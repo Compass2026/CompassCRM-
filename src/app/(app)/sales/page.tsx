@@ -37,7 +37,7 @@ export default async function CompassSalesPage({searchParams}:{
           <h1 className="mt-2 font-heading text-3xl font-semibold tracking-tight">Compass Sales</h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-200">Research, qualify and track business-development opportunities in one place. This admin-only workspace is separate from client inquiries and never sends outreach.</p>
         </div>
-        <div className="flex flex-wrap gap-2"><Link href="/sales/import" className="rounded-xl border border-slate-400 px-5 py-3.5 text-base font-semibold text-white hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-orange-300">Import batch</Link><Link href="/sales/new" className="shrink-0 rounded-xl bg-orange-400 px-5 py-3.5 text-base font-bold text-navy-900 hover:bg-orange-300 focus-visible:ring-2 focus-visible:ring-white">New prospect</Link></div>
+        <div className="flex flex-wrap gap-2"><Link href="/connect-agency" className="rounded-xl border border-blue-300 bg-blue-100 px-5 py-3.5 text-base font-bold text-[#112847] hover:bg-white focus-visible:ring-2 focus-visible:ring-orange-300">Compass Connect</Link><Link href="/sales/import" className="rounded-xl border border-slate-400 px-5 py-3.5 text-base font-semibold text-white hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-orange-300">Import batch</Link><Link href="/sales/new" className="shrink-0 rounded-xl bg-orange-400 px-5 py-3.5 text-base font-bold text-navy-900 hover:bg-orange-300 focus-visible:ring-2 focus-visible:ring-white">New prospect</Link></div>
       </div>
       <p className="mt-4 text-xs text-slate-300">Research target: 10–20 per weekday · qualify at 80+ with conflicts checked · approval before outreach</p>
     </section>

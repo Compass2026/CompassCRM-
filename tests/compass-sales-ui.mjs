@@ -201,6 +201,19 @@ try {
   if(SHOTS) await discoveredPipeline.screenshot({path:SHOTS+"/pipeline-discovered-mobile.png"});
   await page.setViewportSize({width:1280,height:900});
   assert.equal(sql("select stage || ':' || revision from compass_sales_prospects where id='"+id+"'"),"discovered:1","viewing pipeline does not mutate record");
+  await page.goto(base+"/sales",{waitUntil:"networkidle"});
+  await page.getByRole("link",{name:"Compass Connect",exact:true}).click();
+  await page.waitForURL(/\/connect-agency$/);
+  await page.getByRole("heading",{name:"Compass Marketing",exact:true}).waitFor();
+  const original=page.getByRole("region",{name:"Agency next actions"}).getByRole("link",{name:/Example Valley HVAC/});
+  assert.equal(await original.getAttribute("href"),"/sales/"+id);
+  assert.equal(sql("select count(*) from compass_sales_prospects"),"1","internal view creates no copy");
+  assert.equal(sql("select count(*) from compass_sales_history where prospect_id='"+id+"'"),"1");
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"internal agency Connect does not overflow mobile");
+  await original.click();
+  await page.waitForURL(new RegExp("/sales/"+id+"$"));
+  await page.setViewportSize({width:1280,height:900});
   await page.getByLabel("Stage",{exact:true}).selectOption("qualified");
   await checkPipeline(page,"discovered",activeStates("discovered")); // unsaved choice cannot move the display
   await page.getByLabel(/Change note/).fill("Attempt lacking score");
@@ -297,6 +310,9 @@ try {
     assert.ok(!new URL(op.url()).pathname.startsWith("/command"),"non-admin cannot access Command");
     assert.equal(await op.locator("[data-specialist]").count(),0);
     assert.equal(await op.getByRole("link",{name:"Command",exact:true}).count(),0);
+    await op.goto(base+"/connect-agency",{waitUntil:"networkidle"});
+    assert.ok(!new URL(op.url()).pathname.startsWith("/connect-agency"),"non-admin is denied agency Connect");
+    assert.equal(await op.getByText("Example Valley HVAC",{exact:true}).count(),0);
     await op.goto(base+"/sales/"+id,{waitUntil:"networkidle"});
     assert.ok(!new URL(op.url()).pathname.startsWith("/sales"));
     assert.equal(await op.getByText("Example Valley HVAC",{exact:true}).count(),0);
@@ -370,6 +386,12 @@ try {
   await page.reload({waitUntil:"networkidle"});
   await checkPipeline(page,"won",activeStates("won"),/Do not contact/);
   assert.equal(sql("select stage || ':' || revision from compass_sales_prospects where id='"+roofingId+"'"),"won:9");
+  await page.goto(base+"/connect-agency",{waitUntil:"networkidle"});
+  const pipelineView=page.getByRole("region",{name:"Canonical agency pipeline"});
+  assert.match(await pipelineView.getByRole("link",{name:/Won/}).innerText(),/Won\s*1/);
+  assert.match(await pipelineView.getByRole("link",{name:/Lost/}).innerText(),/Lost\s*2/);
+  assert.equal(await page.getByRole("region",{name:"Agency next actions"}).getByText("No unsuppressed open prospects.",{exact:true}).count(),1);
+  assert.equal(sql("select count(*) from compass_sales_prospects"),"3","agency reads the existing register only");
   assert.deepEqual(errors,[]);
   assert.deepEqual(unexpected,[]);
   console.log("Compass Sales and Command entry-point browser checks passed: role directory, canonical links, responsive and admin isolation; sales intake, stage/evidence gate, read-only pipeline bubbles and terminal/hold paths, source history, duplicate, and suppression.");
