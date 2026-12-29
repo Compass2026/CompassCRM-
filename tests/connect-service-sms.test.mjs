@@ -35,7 +35,7 @@ test("official SDK validates original public callback; no reply; scoped, dedupli
  const {call,events}=setup();
  const a=await call("inbound",inbound({FutureParam:"signed too"}),{forwardedHost:"attacker.invalid"});
  assert.equal(a.status,200);assert.match(await a.text(),/<Response><\/Response>/);
- assert.equal((await call("inbound",inbound({FutureParam:"signed too"}))).status,200);
+ assert.equal((await call("inbound",inbound({FutureParam:"signed too"}),{route:"/connect-service-sms/inbound"})).status,200);
  assert.equal(events.size,1);const [e]=events.values();
  assert.equal(e.bindingId,b.id);assert.equal(e.tenant,b.tenant);assert.equal(e.body,"Appointment time?");
 });
