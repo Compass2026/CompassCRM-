@@ -876,6 +876,22 @@ try {
   assert.equal(await repPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.deepEqual(staffErrors,[]);
   ok("Assigned staff detail UI: actual signed-in rep reads one lead, appends note, completes and schedules shared follow-up, manager explicitly corrects prior close, rep records sale then cannot reopen, reloads persisted receipt on mobile; foreign tenant denied, no alerts");
+  // Existing BHG-style portal reads the same canonical records, not a
+  // second staff-only history. The portal's owner remains authorized.
+  await portal.goto(`http://localhost:${port}/portal/inquiries?lead=${manualId}`,{waitUntil:"networkidle"});
+  await portal.getByRole("heading",{name:"Synthetic persisted lead",exact:true}).waitFor();
+  const oldPortalNote=portal.getByText("Actual staff browser note",{exact:true});
+  if(!(await oldPortalNote.isVisible()))await portal.getByText("Follow-up and internal notes",{exact:true}).click();
+  await oldPortalNote.waitFor();
+  assert.equal(await stage.inputValue(),"won");
+  assert.equal(await sales.getByLabel("Agreed amount ($)").inputValue(),"5500.00");
+  await pilotNav.getByText("Dashboard").click();
+  await totalBooked.waitFor();
+  assert.equal(await totalBooked.innerText(),"$5,500.00","latest canonical win replaces the prior $28,500; historical revisions never double count");
+  const foreignPortalStaff=await other.goto(`http://localhost:${port}/portal/inquiries?lead=${manualId}`,{waitUntil:"networkidle"});
+  assert.equal(foreignPortalStaff.status(),404,"legacy portal B cannot see A's updated staff note or latest sale");
+  assert.equal(await other.getByText("Actual staff browser note",{exact:true}).count(),0);
+  ok("Existing portal A reads the same staff note and current $5,500 win, dashboard counts only current outcome, portal B receives 404");
   await managerPage.goto(`${staffBase}/${CLIENT_B}`,{waitUntil:"networkidle"});
   assert.equal(await managerPage.getByRole("region",{name:"Team lead queue"}).count(),0);
   await managerPage.goto(`${staffBase}/${CLIENT_A}`,{waitUntil:"networkidle"});

@@ -122,8 +122,31 @@ do $$declare c uuid:='00000000-0000-4000-b001-0000000000ca';lead uuid;begin
  begin perform public.connect_product_staff_detail(c,lead);raise exception 'old assignee retained detail';exception when insufficient_privilege then null;end;
  begin perform public.connect_product_staff_add_note(c,lead,4,'00000000-0000-4000-d004-000000000001','Fictional rep working note');raise exception 'old assignee retained exact retry';exception when insufficient_privilege then null;end;
 end $$;
+-- Existing portal owner still sees one canonical history. Old portal RPC
+-- remains functional with newly nullable/distinct staff actor columns; rollback
+-- the explicit compatibility correction so staff attribution assertions stay exact.
+select set_config('request.jwt.claims','{"role":"authenticated","sub":"00000000-0000-4000-a001-0000000000ca"}',false);
+do $$declare lead uuid;x record;rev integer;begin
+ select (v->>'inquiry_id')::uuid into lead from baseline_replay.saved where k='a';
+ if not exists(select 1 from public.portal_inquiry_notes where inquiry_id=lead and body='Fictional rep working note' and author_kind='staff')
+ then raise exception 'legacy portal lost canonical staff history';end if;
+ select i.status,i.status_changed_at,i.connect_sale into x from public.portal_inquiries i where id=lead;
+ if x.connect_sale->>'stage'<>'won' or x.connect_sale->>'agreed'<>'480000' then raise exception 'legacy portal lost current staff outcome';end if;
+ begin
+  rev:=public.crm_connect_sale(lead,(x.connect_sale->>'revision')::integer,x.status,x.status_changed_at,'won',480000,480000,null,(x.connect_sale->>'outcome')::date,false);
+  if rev<>(x.connect_sale->>'revision')::integer+1 then raise exception 'legacy portal sale receipt mismatch';end if;
+  raise exception 'rollback sample only' using errcode='Z0001';
+ exception when sqlstate 'Z0001' then null;end;
+end $$;
+select set_config('request.jwt.claims','{"role":"authenticated","sub":"00000000-0000-4000-a001-0000000000cb"}',false);
+do $$declare lead uuid;begin
+ select (v->>'inquiry_id')::uuid into lead from baseline_replay.saved where k='a';
+ if exists(select 1 from public.portal_inquiries where id=lead)
+  or exists(select 1 from public.portal_inquiry_notes where inquiry_id=lead)
+ then raise exception 'foreign legacy portal saw staff data';end if;
+end $$;
 reset role;reset session authorization;
-do $declare lead uuid;rep uuid:='00000000-0000-4000-c002-000000000002'; mgr uuid:='00000000-0000-4000-c002-000000000001';begin
+do $$declare lead uuid;rep uuid:='00000000-0000-4000-c002-000000000002'; mgr uuid:='00000000-0000-4000-c002-000000000001';begin
  select (v->>'inquiry_id')::uuid into lead from baseline_replay.saved where k='a';
  if (select count(*) from public.inquiry_notes where inquiry_id=lead and author_staff_member_id=rep)<>1
   or (select count(*) from public.inquiry_events where inquiry_id=lead and actor_staff_member_id=rep and kind='note_added')<>1
