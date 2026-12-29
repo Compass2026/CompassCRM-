@@ -51,7 +51,8 @@ export async function verifyServiceSmsInbox({team,other,managerPage,browser,port
   const foreign=await team.goto(`${root}/${B}`,{waitUntil:"networkidle"});
   assert.equal(foreign.status(),404,"agency admin cannot read the synthetic foreign binding");
   for(const unauthorized of [other,managerPage]){
-    await unauthorized.goto(path,{waitUntil:"networkidle"});
+    const denied=await unauthorized.goto(path,{waitUntil:"networkidle"});
+    assert.equal(denied.status(),404,"denied inbox read does not redirect or sign out a staff/portal session");
     assert.equal(await unauthorized.getByText("Synthetic reschedule request",{exact:true}).count(),0);
   }
   const anon=await browser.newPage();
