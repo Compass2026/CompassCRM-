@@ -1,17 +1,18 @@
 import type { InquiryRow } from "./inquiries-data";
 import { centralDay } from "./connect-followups.ts";
+import { CONNECT_LEGACY_TIMEZONE } from "./connect-business-time.ts";
 import { salesStage, salesSummary } from "./connect-sales.ts";
 import { primaryLead } from "./connect-sources.ts";
 
 export type Priority = { rank: number; label: string; task: string };
 const day = 86400000;
 
-// Compare Central calendar dates, including the weeks when clocks change.
-export function daysSince(timestamp: string, today: string) {
-  return (Date.parse(today)-Date.parse(centralDay(Date.parse(timestamp))))/day;
+// Compare business-local calendar dates, including the weeks when clocks change.
+export function daysSince(timestamp: string, today: string, timeZone = CONNECT_LEGACY_TIMEZONE) {
+  return (Date.parse(today)-Date.parse(centralDay(Date.parse(timestamp), timeZone)))/day;
 }
 
-export function pipelineModel(rows: InquiryRow[], today: string) {
+export function pipelineModel(rows: InquiryRow[], today: string, timeZone = CONNECT_LEGACY_TIMEZONE) {
   const jobs = Array.from(new Map(rows.filter(primaryLead).map(r=>[r.id,r])).values());
   const priorities = new Map<string, Priority>();
   const open = jobs.filter(row=>{
@@ -24,7 +25,7 @@ export function pipelineModel(rows: InquiryRow[], today: string) {
         priorities.set(row.id,{rank:late?0:1,label:late?late+"d overdue":"Due today",task:f.task});
       }
     } else if(stage==="new") {
-      const age=daysSince(row.received_at,today);
+      const age=daysSince(row.received_at,today,timeZone);
       if(age>7) priorities.set(row.id,{rank:2,label:"New for "+age+" days",
         task:row.connect_source?.lastContact?"Check prior contact":"Review first contact"});
     } else {
