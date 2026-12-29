@@ -15,7 +15,8 @@ export default async function StaffLeadDetail({params,searchParams}:{params:Prom
  const {detail:d}=await requireRehearsalStaffDetail(clientId,inquiryId);
  const {saved,issue}=await searchParams;
  const active=d.followup!==null&&d.followup.action!=="completed";
- const today=businessDay(Date.now(),d.time_zone);
+ // The database returns its business-local date, matching sale validation.
+ const today=d.business_today;
  const earliest=businessDay(Date.parse(d.received_at),d.time_zone);
  const label=businessZoneLabel(d.time_zone);
  const initial=d.sale?.stage??(d.status==="closed"?"":d.status);

@@ -158,7 +158,7 @@ begin
  if scoped.member_id is null then raise exception 'staff_unavailable' using errcode='42501';end if;
  select jsonb_build_object('client_id',i.client_id,'id',i.id,'name',i.name,'email',i.email,'phone',i.phone,
     'service_type',i.service_type,'message',i.message,'received_at',i.received_at,'status',i.status,'status_changed_at',i.status_changed_at,
-    'time_zone',b.time_zone,'role',scoped.member_role,'assignment_revision',scoped.assignment_revision,
+    'time_zone',b.time_zone,'business_today',(now() at time zone b.time_zone)::date,'role',scoped.member_role,'assignment_revision',scoped.assignment_revision,
     'notes',coalesce((select jsonb_agg(to_jsonb(n) order by n.created_at desc,n.id)
       from (select n.id,n.body,n.author_name,n.author_kind,n.created_at from public.inquiry_notes n
        where n.client_id=i.client_id and n.inquiry_id=i.id order by n.created_at desc,n.id limit 100) n),'[]'::jsonb),
