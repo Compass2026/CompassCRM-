@@ -7,7 +7,7 @@ export const metadata:Metadata={title:"Compass Connect | Lead detail rehearsal",
 const card="rounded-2xl border border-[#bcd1e8] bg-white p-5 shadow-sm";
 const input="mt-1 block min-h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2";
 const btn="min-h-11 rounded-xl bg-[#E65C16] px-4 py-2 font-bold text-[#112847] hover:bg-[#ffac78]";
-const issues:Record<string,string>={changed:"This lead or assignment changed. Review the latest saved record and try again.",invalid:"Check the form and try again.",unavailable:"This action is unavailable.",duplicate:"A possible repeat-contact sale needs review by a manager. No sale was recorded."};
+const issues:Record<string,string>={changed:"This lead or assignment changed. Review the latest saved record and try again.",invalid:"Check the form and try again.",unavailable:"This action is unavailable.",duplicate:"A possible repeat-contact sale needs review by a manager. No sale was recorded.",manager_review:"Only a manager may correct a previously closed sale. No sale was changed."};
 const savedLabels:Record<string,string>={note:"Note saved",followup:"Follow-up saved",sale:"Sales saved"};
 function amount(value:number|null|undefined){return value==null?"":(value/100).toFixed(2);}
 export default async function StaffLeadDetail({params,searchParams}:{params:Promise<{clientId:string;inquiryId:string}>;searchParams:Promise<{saved?:string;issue?:string}>}){
@@ -19,6 +19,7 @@ export default async function StaffLeadDetail({params,searchParams}:{params:Prom
  const earliest=businessDay(Date.parse(d.received_at),d.time_zone);
  const label=businessZoneLabel(d.time_zone);
  const initial=d.sale?.stage??(d.status==="closed"?"":d.status);
+ const mayEditSale=d.role!=="rep"||(d.status!=="closed"&&!d.sale?.requires_manager_correction);
  return <main className="min-h-screen bg-[#DCEEFF] p-4 text-[#112847] sm:p-8"><div className="mx-auto max-w-4xl space-y-5">
   <Link href={"/connect-staff/"+clientId} className="inline-flex min-h-11 items-center font-semibold underline">Back to lead queue</Link>
   <header className="rounded-3xl bg-[#112847] p-5 text-white">
@@ -58,9 +59,9 @@ export default async function StaffLeadDetail({params,searchParams}:{params:Prom
    {d.status==="closed"&&<p className="mt-3 text-sm">Closed leads cannot schedule or reschedule a follow-up; an existing follow-up can be completed.</p>}
   </section>
   <section className={card} aria-label="Lead sales"><h2 className="text-xl font-bold">Sales outcome</h2>
-   {!d.sale?.stage&&d.status==="closed"&&<p className="mt-2 rounded-xl bg-orange-100 p-3">Closed, unclassified. Select a stage explicitly; no outcome has been inferred.</p>}
+   {!d.sale?.stage&&d.status==="closed"&&<p className="mt-2 rounded-xl bg-orange-100 p-3">Closed, unclassified. {mayEditSale?"Select a stage explicitly; no outcome has been inferred.":"A manager must confirm the outcome."}</p>}
    {d.sale?.stage&&<p className="mt-2 font-semibold">Current stage: {d.sale.stage}{d.sale.agreed!=null?" · Booked $"+amount(d.sale.agreed):""}</p>}
-   <form className="mt-4 grid gap-3 sm:grid-cols-2" action={saveStaffSale.bind(null,clientId,inquiryId,d.assignment_revision,crypto.randomUUID(),d.sale?.revision??0,d.status,d.status_changed_at)}>
+   {mayEditSale?<form className="mt-4 grid gap-3 sm:grid-cols-2" action={saveStaffSale.bind(null,clientId,inquiryId,d.assignment_revision,crypto.randomUUID(),d.sale?.revision??0,d.status,d.status_changed_at)}>
     <label className="font-semibold">Sales stage<select name="stage" defaultValue={initial} required className={input}><option disabled value="">Select a stage</option><option value="new">New</option><option value="contacted">Contacted</option><option value="estimate">Estimate</option><option value="won">Won</option><option value="lost">Lost</option></select></label>
     <label className="font-semibold">Estimate ($)<input name="estimate" inputMode="decimal" defaultValue={amount(d.sale?.estimate)} className={input}/></label>
     <label className="font-semibold">Agreed amount ($, won only)<input name="agreed" inputMode="decimal" defaultValue={amount(d.sale?.agreed)} className={input}/></label>
@@ -69,7 +70,7 @@ export default async function StaffLeadDetail({params,searchParams}:{params:Prom
     {d.role!=="rep"&&<label className="flex items-start gap-2 sm:col-span-2"><input type="checkbox" className="mt-1" name="distinct" value="yes"/>Manager confirms a distinct sale after reviewing any repeat-contact risk.</label>}
     <p className="text-xs sm:col-span-2">Booked revenue is not payment collection. Enter amounts and dates only for the selected stage.</p>
     <button type="submit" className={btn}>Save sales</button>
-   </form>
+   </form>:<p className="mt-3 rounded-xl bg-orange-100 p-3 font-semibold">Manager review required to correct a previously closed sale.</p>}
   </section>
  </div></main>;
 }

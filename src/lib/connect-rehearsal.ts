@@ -77,7 +77,7 @@ type StaffDetail={
   assignment_revision:number;
   notes:Array<{id:string;body:string;author_name:string;author_kind:string;created_at:string}>;
   followup:{revision:number;action:string;due:string;task:string}|null;
-  sale:{revision:number;stage?:string;estimate?:number|null;agreed?:number|null;reason?:string|null;outcome?:string|null}|null;
+  sale:{revision:number;requires_manager_correction:boolean;stage?:string;estimate?:number|null;agreed?:number|null;reason?:string|null;outcome?:string|null}|null;
 };
 export async function requireRehearsalStaffDetail(clientId:string,inquiryId:string){
   if(!connectRehearsalEnabled()||!isUuid(clientId)||!isUuid(inquiryId))notFound();

@@ -13,7 +13,7 @@ function cents(value:string):number|null|undefined{
 }
 const pathFor=(c:string,i:string)=>"/connect-staff/"+c+"/"+i;
 const issues=(error:{message:string;code?:string})=>
- error.code==="40001"?"changed":error.code==="22023"&&error.message==="possible_duplicate"?"duplicate":
+ error.message==="staff_closed_sale_requires_manager"?"manager_review":error.code==="40001"?"changed":error.code==="22023"&&error.message==="possible_duplicate"?"duplicate":
  error.code==="22023"?"invalid":"unavailable";
 async function verifyRequest(clientId:string,inquiryId:string,assignment:number,request:string){
  const {supabase,detail}=await requireRehearsalStaffDetail(clientId,inquiryId);

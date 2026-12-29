@@ -164,7 +164,7 @@ begin
        where n.client_id=i.client_id and n.inquiry_id=i.id order by n.created_at desc,n.id limit 100) n),'[]'::jsonb),
     'followup',(select jsonb_build_object('revision',f.revision,'action',f.action,'due',f.due_on,'task',f.task)
       from public.connect_followups f where f.client_id=i.client_id and f.inquiry_id=i.id order by f.revision desc limit 1),
-    'sale',(select jsonb_build_object('revision',x.revision)||
+    'sale',(select jsonb_build_object('revision',x.revision,'requires_manager_correction',x.stage in ('won','lost'))||
       case when x.status_at is not distinct from i.status_changed_at and i.status=case when x.stage in ('won','lost') then 'closed'
        when x.stage='estimate' then 'contacted' else x.stage end
       then jsonb_build_object('stage',x.stage,'estimate',x.estimate_cents,'agreed',x.agreed_cents,'reason',x.loss_reason,'outcome',x.outcome_on)
@@ -254,6 +254,11 @@ begin
  select * into previous from public.connect_sales x where x.client_id=p_client and x.inquiry_id=p_inquiry order by x.revision desc limit 1;
  if p_revision is distinct from coalesce(previous.revision,0) or p_status is distinct from lead.status
    or p_changed is distinct from lead.status_changed_at then raise exception 'sale_changed' using errcode='40001';end if;
+ -- A rep may close an assigned open opportunity once, and exact saved retries
+ -- return the original receipt above. Any prior or current closed outcome is a
+ -- manager correction, even when the rep entered it; preserve all revisions.
+ if scoped.member_role='rep' and (lead.status='closed' or coalesce(previous.stage in ('won','lost'),false))
+ then raise exception 'staff_closed_sale_requires_manager' using errcode='42501';end if;
  p_reason:=nullif(btrim(p_reason),'');
  if p_stage is null or p_stage not in ('new','contacted','estimate','won','lost')
    or (p_stage='estimate' and p_estimate is null)
