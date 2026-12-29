@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONNECT_ADDITIONS, CONNECT_AREAS, CONNECT_ASSISTANT, CONNECT_BRAND, CONNECT_PROVIDER_KEYS, CONNECT_TEAM_ROLES, CONNECT_TEAM_DEFAULTS, CONNECT_BHG_PARITY, CONNECT_TEMPLATE_REVISION, newConnectProvisioningDraft } from "../src/lib/connect-product-baseline.ts";
+import { CONNECT_ADDITIONS, CONNECT_AREAS, CONNECT_ASSISTANT, CONNECT_BRAND, CONNECT_PROVIDER_KEYS, CONNECT_TEAM_ROLES, CONNECT_TEAM_DEFAULTS, CONNECT_BHG_PARITY, CONNECT_TEMPLATE_REVISION, CONNECT_OPERATING_CAPABILITIES, CONNECT_OPERATING_DEFAULTS, newConnectProvisioningDraft } from "../src/lib/connect-product-baseline.ts";
 
 test("standard Connect includes seven areas, five benchmark additions and two AI capabilities", () => {
   assert.equal(CONNECT_AREAS.length, 7);
@@ -33,9 +33,11 @@ test("fresh provisioning draft cannot contact, charge or enable AI on its own", 
 });
 
 test("unified flagship includes BHG parity and a default-disabled staff plan",()=>{
-  assert.equal(CONNECT_TEMPLATE_REVISION,"unified-bhg-01");
+  assert.equal(CONNECT_TEMPLATE_REVISION,"unified-bhg-02");
   assert.deepEqual(CONNECT_TEAM_ROLES.map(r=>r.key),["owner","manager","rep","viewer"]);
   assert.ok(CONNECT_BHG_PARITY.length>=7);
   assert.deepEqual(CONNECT_TEAM_DEFAULTS,{enabled:false,assignmentMode:"manual",newLeadOwner:null,invitationsEnabled:false});
   assert.equal(newConnectProvisioningDraft().businessName,"");
 });
+
+test("flagship operations adds four capabilities without another tab or enabled automation",()=>{assert.equal(CONNECT_OPERATING_CAPABILITIES.length,4);assert.equal(CONNECT_AREAS.length,7);assert.deepEqual(CONNECT_OPERATING_DEFAULTS,{responseDeadlineMinutes:null,internalEscalationEnabled:false,importEnabled:false,dailyBriefingDeliveryEnabled:false})});

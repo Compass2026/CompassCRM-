@@ -1,7 +1,7 @@
 // Versioned product contract. This module is deliberately pure: it never provisions
 // a tenant, copies another business, sends a message, or contacts a provider.
 export const CONNECT_BASELINE_VERSION = "1.0-draft";
-export const CONNECT_TEMPLATE_REVISION = "unified-bhg-01";
+export const CONNECT_TEMPLATE_REVISION = "unified-bhg-02";
 export const CONNECT_BRAND = { navy: "#112847", lightBlue: "#DCEEFF", orange: "#E65C16", softOrange: "#FFE7D2" } as const;
 export const CONNECT_ASSISTANT = { name: "Trek", title: "Your AI Business Guide" } as const;
 export const CONNECT_AREAS = [
@@ -66,3 +66,14 @@ export const CONNECT_BHG_PARITY = [
 export const CONNECT_TEAM_DEFAULTS = { enabled:false, assignmentMode:"manual", newLeadOwner:null, invitationsEnabled:false } as const;
 // A fresh template has no actual employee roster, grant, API connection or
 // BHG data. Role activation is a separate controlled migration/authorization.
+
+export const CONNECT_OPERATING_CAPABILITIES = [
+  "Lead ownership, response deadlines and internal escalation preview",
+  "Manager scorecard with receipt-backed event attribution",
+  "Role-scoped daily Trek briefing",
+  "Guided onboarding, contact import preview and routing setup",
+] as const;
+export const CONNECT_OPERATING_DEFAULTS = {
+  responseDeadlineMinutes: null, internalEscalationEnabled: false,
+  importEnabled: false, dailyBriefingDeliveryEnabled: false,
+} as const;
