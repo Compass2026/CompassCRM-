@@ -18,9 +18,20 @@ export type OutreachReceipt = {
 export type AssignmentFact = {
   clientId:string; inquiryId:string; revision:number; assignedMemberId:string|null; assignedAt:number;
 };
+/** Sales eligibility is a reviewed disposition, not intake validity, a stage,
+ * an owner alert, or a receipt. No classification means triage required. */
+export type IntakeDisposition = "customer_demand"|"vendor_solicitation"|"other_non_sales"|"unclassified";
+export type IntakeDispositionFact = {
+  clientId:string; inquiryId:string; revision:number; disposition:IntakeDisposition;
+  actorMemberId:string; recordedAt:number;
+};
 export type LeadFact = {
   clientId:string; id:string; owner:string|null; receivedAt:number;
   deadlineAt:number|null;
+  // Read from a separately authorized append-only ledger. Omitted/partial
+  // history never implies a qualified sales inquiry.
+  dispositionHistory?:readonly IntakeDispositionFact[];
+  dispositionCoverage?:EvidenceCoverage;
   outreach:OutreachReceipt[];
   outreachCoverage:EvidenceCoverage;
   assignments:AssignmentFact[];
@@ -32,6 +43,31 @@ export type LeadFact = {
 const valid=(n:number|null):n is number=>typeof n==="number"&&Number.isFinite(n);
 const nonblank=(s:string|null|undefined):s is string=>typeof s==="string"&&!!s.trim();
 const minutes=(start:number,end:number)=> (end-start)/60000;
+const dispositions:readonly IntakeDisposition[]=["customer_demand","vendor_solicitation","other_non_sales","unclassified"];
+/** Fail closed on missing/gapped/contradictory evidence. Ignore unrelated
+ * clients/inquiries and future events for an as-of assessment. Authorization
+ * and actor membership must be established by the trusted server projection. */
+export function intakeDisposition(fact:LeadFact,now:number):IntakeDisposition {
+  if(!Number.isFinite(now))throw new RangeError("Invalid clock");
+  if(!valid(fact.receivedAt)||fact.receivedAt>now||fact.dispositionCoverage!=="complete")return "unclassified";
+  const matching=(fact.dispositionHistory??[]).filter(row=>row.clientId===fact.clientId&&row.inquiryId===fact.id);
+  if(matching.some(row=>!valid(row.recordedAt)))return "unclassified";
+  const rows=matching.filter(row=>row.recordedAt<=now).sort((a,b)=>a.revision-b.revision);
+  let prior:IntakeDispositionFact|undefined;
+  for(const row of rows){
+    if(!Number.isSafeInteger(row.revision)||!nonblank(row.actorMemberId)||!dispositions.includes(row.disposition)
+      ||row.recordedAt<fact.receivedAt)return "unclassified";
+    if(prior?.revision===row.revision){
+      if(prior.disposition!==row.disposition||prior.actorMemberId!==row.actorMemberId||prior.recordedAt!==row.recordedAt)
+        return "unclassified";
+      continue;
+    }
+    if(row.revision!==(prior?.revision??0)+1||(prior&&row.recordedAt<prior.recordedAt))return "unclassified";
+    prior=row;
+  }
+  return prior?.disposition??"unclassified";
+}
+
 
 function sameReceipt(a:OutreachReceipt,b:OutreachReceipt) {
   return a.channel===b.channel&&a.direction===b.direction&&a.purpose===b.purpose&&
@@ -103,7 +139,7 @@ function scopedAssignments(fact:LeadFact,now:number){
   return {rows:unique,complete:fact.assignmentCoverage==="complete"&&coherent};
 }
 
-type ClockState="verified"|"observed_not_first"|"no_recorded_response"|"unknown";
+type ClockState="verified"|"observed_not_first"|"no_recorded_response"|"unknown"|"not_applicable";
 type Clock={state:ClockState; firstAt:number|null; minutes:number|null; actorMemberId:string|null; receiptId:string|null};
 function responseClock(first:OutreachReceipt|undefined,complete:boolean,start:number):Clock{
   if(!first)return {state:complete?"no_recorded_response":"unknown",firstAt:null,minutes:null,actorMemberId:null,receiptId:null};
@@ -121,6 +157,12 @@ function responseClock(first:OutreachReceipt|undefined,complete:boolean,start:nu
  */
 export function responseClocks(fact:LeadFact,now:number){
   if(!Number.isFinite(now))throw new RangeError("Invalid clock");
+  const disposition=intakeDisposition(fact,now);
+  if(disposition!=="customer_demand"){
+    const customer:Clock={state:disposition==="unclassified"?"unknown":"not_applicable",firstAt:null,minutes:null,actorMemberId:null,receiptId:null};
+    const coaching:Array<Clock & {revision:number;assignedMemberId:string;assignedAt:number;endedAt:number|null}>=[];
+    return {customer,coaching,assignmentHistoryComplete:false,disposition};
+  }
   const validIntake=valid(fact.receivedAt)&&fact.receivedAt<=now;
   const receipts=scopedReceipts(fact,now);
   const assignments=scopedAssignments(fact,now);
@@ -152,11 +194,19 @@ export function responseClocks(fact:LeadFact,now:number){
     const clock=responseClock(first,validIntake&&assignments.complete&&receipts.complete&&!ambiguous,a.assignedAt);
     return [{revision:a.revision,assignedMemberId:a.assignedMemberId,assignedAt:a.assignedAt,endedAt:end,...clock}];
   });
-  return {customer,coaching,assignmentHistoryComplete:assignments.complete&&validIntake};
+  return {customer,coaching,assignmentHistoryComplete:assignments.complete&&validIntake,disposition};
 }
 
 export function leadAccountability(fact:LeadFact,now:number) {
   if(!Number.isFinite(now))throw new RangeError("Invalid clock");
+  const disposition=intakeDisposition(fact,now);
+  const triageRequired=disposition==="unclassified";
+  if(disposition!=="customer_demand"){
+    // Preserve raw intake and receipts elsewhere; this is classification triage,
+    // not a sales callback, and no deadline/escalation can be inferred.
+    return {disposition,triageRequired,missingOwner:false,unconfigured:false,overdue:false,
+      deadline:null,response:null,responseCoverageUnknown:triageRequired,escalationCandidate:false,needsAttention:triageRequired};
+  }
   const closed=["closed","won","lost"].includes(fact.stage);
   const received=valid(fact.receivedAt)&&fact.receivedAt<=now;
   const {customer}=responseClocks(fact,now);
@@ -166,7 +216,7 @@ export function leadAccountability(fact:LeadFact,now:number) {
   const unconfigured=!closed&&response===null&&deadline===null;
   const responseCoverageUnknown=!closed&&customer.state==="unknown";
   const overdue=!closed&&customer.state==="no_recorded_response"&&deadline!==null&&deadline<=now;
-  return {missingOwner,unconfigured,overdue,deadline,response,responseCoverageUnknown,
+  return {disposition,triageRequired,missingOwner,unconfigured,overdue,deadline,response,responseCoverageUnknown,
     // A candidate for an internal escalation only with complete evidence.
     escalationCandidate:overdue,needsAttention:missingOwner||overdue||responseCoverageUnknown||(!closed&&!fact.nextAction)};
 }
@@ -179,9 +229,15 @@ const mean=(marks:number[])=>marks.length?Math.round(marks.reduce((a,b)=>a+b,0)/
 
 export function customerResponseSummary(clientId:string,facts:LeadFact[],coverage:Coverage,now:number){
   if(!Number.isFinite(now))throw new RangeError("Invalid clock");
-  const rows=scopedLeads(clientId,facts).map(f=>({fact:f,clock:responseClocks(f,now).customer}));
+  const all=scopedLeads(clientId,facts);
+  const classified=all.map(f=>({fact:f,disposition:intakeDisposition(f,now)}));
+  const rows=classified.filter(r=>r.disposition==="customer_demand").map(r=>({fact:r.fact,clock:responseClocks(r.fact,now).customer}));
   const exact=rows.filter(r=>r.clock.state==="verified");
   return {
+    rawIntakeCount:all.length,
+    customerDemandCount:rows.length,
+    triageRequiredCount:classified.filter(r=>r.disposition==="unclassified").length,
+    nonSalesCount:classified.filter(r=>r.disposition==="vendor_solicitation"||r.disposition==="other_non_sales").length,
     meanCustomerWaitMinutes:coverage.responses?mean(exact.flatMap(r=>r.clock.minutes===null?[]:[r.clock.minutes])):null,
     verifiedResponses:coverage.responses?exact.length:null,
     noRecordedResponse:coverage.responses?rows.filter(r=>r.clock.state==="no_recorded_response").length:null,
@@ -192,7 +248,7 @@ export function customerResponseSummary(clientId:string,facts:LeadFact[],coverag
 
 export function managerScorecard(clientId:string,facts:LeadFact[],members:string[],coverage:Coverage,now:number){
   if(!Number.isFinite(now))throw new RangeError("Invalid clock");
-  const rows=scopedLeads(clientId,facts);
+  const rows=scopedLeads(clientId,facts).filter(f=>intakeDisposition(f,now)==="customer_demand");
   const clocks=rows.map(f=>responseClocks(f,now));
   const completeAssignments=clocks.every(c=>c.assignmentHistoryComplete);
   return [...new Set(members)].map(member=>{
@@ -218,10 +274,12 @@ export function managerScorecard(clientId:string,facts:LeadFact[],members:string
 }
 export function trekDailyPriorities(clientId:string,facts:LeadFact[],now:number){
   if(!Number.isFinite(now))throw new RangeError("Invalid clock");
-  const rows=Array.from(new Map(facts.filter(f=>f.clientId===clientId).map(f=>[f.id,f])).values());
-  const open=rows.filter(f=>!["won","lost","closed"].includes(f.stage));
+  const rows=scopedLeads(clientId,facts);
+  const triageRequired=rows.filter(f=>intakeDisposition(f,now)==="unclassified").map(f=>f.id);
+  const open=rows.filter(f=>intakeDisposition(f,now)==="customer_demand"&&!["won","lost","closed"].includes(f.stage));
   const assess=open.map(f=>({f,...leadAccountability(f,now)}));
   return {
+    triageRequired,
     unassigned:assess.filter(f=>f.missingOwner).map(f=>f.f.id),
     overdue:assess.filter(f=>f.overdue).map(f=>f.f.id),
     openEstimates:open.filter(f=>f.stage==="estimate").map(f=>f.id),

@@ -1,8 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {leadAccountability,responseClocks,customerResponseSummary,managerScorecard,trekDailyPriorities,previewContactImport} from "../src/lib/connect-sales-operations.ts";
+import {intakeDisposition,leadAccountability,responseClocks,customerResponseSummary,managerScorecard,trekDailyPriorities,previewContactImport} from "../src/lib/connect-sales-operations.ts";
 const now=Date.parse("2026-12-29T16:00:00Z"),min=60000;
 const base={clientId:"a",id:"first",owner:"rep",receivedAt:now-20*min,deadlineAt:now-5*min,outreach:[],outreachCoverage:"complete",assignmentCoverage:"complete",assignments:[{clientId:"a",inquiryId:"first",revision:1,assignedMemberId:"rep",assignedAt:now-20*min}],appointmentOwner:null,estimateOwner:null,outcome:null,outcomeOwner:null,agreedCents:null,nextAction:null,stage:"new"};
+// Each existing synthetic sales inquiry is explicitly reviewed. The helper
+// constructs exact tenant/inquiry evidence when old tests vary record identity.
+const classified=(fact,disposition="customer_demand",recordedAt=fact.receivedAt)=>({...fact,dispositionCoverage:"complete",
+ dispositionHistory:[{clientId:fact.clientId,inquiryId:fact.id,revision:1,disposition,actorMemberId:"reviewer",recordedAt}]});
+Object.assign(base,classified(base));
 const coverage={responses:true,appointments:true,estimates:true,outcomes:true};
 const receipt=(overrides={})=>({
  clientId:"a",inquiryId:"first",receiptId:"event-01",channel:"sms",direction:"outbound",
@@ -21,10 +26,10 @@ test("unassigned, due and unknown accountability are explicit, no automated send
 });
 test("scorecard uses event-time attribution, correct denominator, unknown vs zero and tenant boundary",()=>{
  const facts=[{...base,owner:"other",outreach:[receipt()],assignments:[...base.assignments,{clientId:"a",inquiryId:"first",revision:2,assignedMemberId:"other",assignedAt:now-5*min}],appointmentOwner:"rep",estimateOwner:"rep",outcome:"won",outcomeOwner:"rep",agreedCents:125000,stage:"won"},
- {...base,id:"lost",assignments:[{...base.assignments[0],inquiryId:"lost"}],outcome:"lost",outcomeOwner:"rep",stage:"lost"},
- {...base,id:"unknown",assignments:[{...base.assignments[0],inquiryId:"unknown"}],stage:"closed"},
- {...base,id:"unassigned",owner:null,assignments:[]},
- {...base,clientId:"b",id:"b",outcome:"won",outcomeOwner:"rep",agreedCents:900000,stage:"won"}];
+ classified({...base,id:"lost",assignments:[{...base.assignments[0],inquiryId:"lost"}],outcome:"lost",outcomeOwner:"rep",stage:"lost"}),
+ classified({...base,id:"unknown",assignments:[{...base.assignments[0],inquiryId:"unknown"}],stage:"closed"}),
+ classified({...base,id:"unassigned",owner:null,assignments:[]}),
+ classified({...base,clientId:"b",id:"b",outcome:"won",outcomeOwner:"rep",agreedCents:900000,stage:"won"})];
  const [a,b]=managerScorecard("a",facts,["rep","other"],coverage,now);
  assert.equal(a.meanAssignmentResponseMinutes,10);assert.equal(a.respondedAssignments,1);assert.equal(a.appointments,1);assert.equal(a.estimates,1);
  assert.equal(a.conversionPercent,50);assert.equal(a.bookedCents,125000);
@@ -34,9 +39,9 @@ test("scorecard uses event-time attribution, correct denominator, unknown vs zer
 });
 test("daily priorities derive from the same scope and actual deadlines",()=>{
  const priorities=trekDailyPriorities("a",[{...base,owner:null,assignments:[]},
- {...base,id:"estimate",stage:"estimate",deadlineAt:null,nextAction:"Call"},
- {...base,id:"closed",stage:"lost"},
- {...base,clientId:"b",id:"foreign",owner:null}],now);
+ classified({...base,id:"estimate",stage:"estimate",deadlineAt:null,nextAction:"Call"}),
+ classified({...base,id:"closed",stage:"lost"}),
+ classified({...base,clientId:"b",id:"foreign",owner:null})],now);
  assert.deepEqual(priorities.unassigned,["first"]);
  assert.deepEqual(priorities.overdue,["first"]);
  assert.deepEqual(priorities.openEstimates,["estimate"]);
@@ -53,14 +58,14 @@ test("import dry run validates and avoids same-batch or cross-tenant duplicate a
 const nine=Date.parse("2026-12-29T09:00:00Z");
 const at=n=>nine+n*min;
 const assigned=(revision,member,minutes)=>({clientId:"a",inquiryId:"first",revision,assignedMemberId:member,assignedAt:at(minutes)});
-const reassigned={...base,receivedAt:nine,deadlineAt:at(30),owner:"B",assignments:[assigned(1,"A",10),assigned(2,"B",25)],
+const reassigned=classified({...base,receivedAt:nine,deadlineAt:at(30),owner:"B",assignments:[assigned(1,"A",10),assigned(2,"B",25)],
   outreach:[
     receipt({receiptId:"auto-ack",purpose:"automatic_ack",actorKind:"automation",actorMemberId:null,occurredAt:at(1),verifiedAt:at(1)}),
     receipt({receiptId:"staff-alert",purpose:"internal_alert",actorKind:"automation",actorMemberId:null,occurredAt:at(2),verifiedAt:at(2),status:"verified_delivered"}),
     receipt({receiptId:"queued",actorMemberId:"A",occurredAt:at(15),verifiedAt:null,status:"queued"}),
     receipt({receiptId:"failed",actorMemberId:"A",occurredAt:at(20),verifiedAt:at(21),status:"failed"}),
     receipt({receiptId:"B-human",actorMemberId:"B",occurredAt:at(40),verifiedAt:at(41),assignmentRevision:2}),
-  ]};
+  ]});
 test("customer wait and assignment coaching have distinct immutable clocks",()=>{
  const {customer,coaching,assignmentHistoryComplete}=responseClocks(reassigned,at(60));
  assert.equal(assignmentHistoryComplete,true);
@@ -176,4 +181,73 @@ test("never-contacted with complete records is distinct from unknown coverage; S
  assert.equal(responseClocks(unknown,at(60)).customer.state,"unknown");
  assert.equal(leadAccountability(unknown,at(60)).overdue,false);
  assert.equal(leadAccountability(unknown,at(60)).escalationCandidate,false);
+});
+
+test("valid intake plus delivered internal owner alert is not demand; triage and genuine overdue stay separate",()=>{
+ const intake=(id,clientId="a")=>({...base,id,clientId,owner:"rep",assignments:[{clientId,inquiryId:id,revision:1,assignedMemberId:"rep",assignedAt:base.receivedAt}],
+  dispositionHistory:[],dispositionCoverage:"complete",
+  outreach:[receipt({clientId,inquiryId:id,receiptId:"owner-alert-"+id,purpose:"internal_alert",actorKind:"automation",actorMemberId:null,status:"verified_delivered"})]});
+ // All four are genuine raw intake records. A vendor alert and an
+ // inconsistency (recorded sale) cannot turn a vendor into customer demand.
+ const vendor=classified({...intake("vendor"),stage:"won",outcome:"won",outcomeOwner:"rep",appointmentOwner:"rep",estimateOwner:"rep",agreedCents:999999},"vendor_solicitation");
+ const triage=intake("triage");
+ const nonSales=classified(intake("other"),"other_non_sales");
+ const buyer=classified(intake("buyer"));
+ const foreign=classified(intake("other-tenant","b"));
+ const facts=[vendor,triage,nonSales,buyer,foreign];
+ assert.equal(responseClocks(vendor,now).customer.state,"not_applicable");
+ assert.equal(responseClocks(vendor,now).coaching.length,0);
+ assert.equal(leadAccountability(vendor,now).overdue,false);
+ assert.equal(leadAccountability(vendor,now).needsAttention,false);
+ assert.equal(responseClocks(triage,now).customer.state,"unknown");
+ assert.equal(leadAccountability(triage,now).triageRequired,true);
+ assert.equal(leadAccountability(triage,now).deadline,null);
+ assert.equal(leadAccountability(triage,now).escalationCandidate,false);
+ assert.equal(leadAccountability(triage,now).needsAttention,true);
+ assert.equal(responseClocks(buyer,now).customer.state,"no_recorded_response");
+ assert.equal(leadAccountability(buyer,now).overdue,true);
+ assert.equal(leadAccountability(buyer,now).escalationCandidate,true);
+ const summary=customerResponseSummary("a",facts,coverage,now);
+ assert.equal(summary.rawIntakeCount,4);
+ assert.equal(summary.customerDemandCount,1);
+ assert.equal(summary.triageRequiredCount,1);
+ assert.equal(summary.nonSalesCount,2);
+ assert.equal(summary.noRecordedResponse,1);
+ assert.equal(summary.verifiedResponses,0);
+ const [card]=managerScorecard("a",facts,["rep"],coverage,now);
+ assert.equal(card.assignmentsNoRecordedResponse,1);
+ assert.equal(card.wins,0);
+ assert.equal(card.bookedCents,0);
+ assert.equal(card.appointments,0);
+ assert.equal(card.estimates,0);
+ assert.equal(card.assignedOpen,1);
+ const priorities=trekDailyPriorities("a",facts,now);
+ assert.deepEqual(priorities.triageRequired,["triage"]);
+ assert.deepEqual(priorities.overdue,["buyer"]);
+ assert.deepEqual(priorities.missingNextAction,["buyer"]);
+ // Pure projection does not consume/remove evidence or mutate original rows.
+ assert.equal(vendor.outreach[0].status,"verified_delivered");
+ assert.equal(vendor.dispositionHistory[0].actorMemberId,"reviewer");
+ assert.equal(facts.length,5);
+});
+test("disposition history is scoped, append-only, as-of, and missing/malformed evidence is triage",()=>{
+ const first=classified(base,"vendor_solicitation");
+ const a=first.dispositionHistory[0];
+ const revised={...first,dispositionHistory:[a,{...a,revision:2,disposition:"customer_demand",recordedAt:now-min}]};
+ assert.equal(intakeDisposition(revised,now), "customer_demand");
+ assert.equal(intakeDisposition(revised,now-2*min), "vendor_solicitation");
+ assert.equal(leadAccountability(revised,now).overdue,true);
+ assert.equal(intakeDisposition({...first,dispositionHistory:[a,{...a,clientId:"b",disposition:"customer_demand"}]},now), "vendor_solicitation");
+ for(const invalid of [
+  {...base,dispositionHistory:undefined}, {...base,dispositionCoverage:"unknown"},
+  {...first,dispositionHistory:[{...a,revision:2}]},
+  {...first,dispositionHistory:[a,{...a,disposition:"customer_demand"}]},
+  {...first,dispositionHistory:[{...a,actorMemberId:""}]},
+  {...first,dispositionHistory:[{...a,inquiryId:"foreign"}]},
+  {...first,dispositionHistory:[{...a,recordedAt:base.receivedAt-min}]},
+ ]){
+  assert.equal(intakeDisposition(invalid,now),"unclassified");
+  assert.equal(leadAccountability(invalid,now).escalationCandidate,false);
+  assert.equal(responseClocks(invalid,now).customer.state,"unknown");
+ }
 });
