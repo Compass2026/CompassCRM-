@@ -171,8 +171,10 @@ try {
   await page.getByRole("heading",{name:"Dashboard",exact:true}).waitFor();
   assert.equal(await crmLink.getAttribute("aria-current"),"page");
   let executiveRequests=0;
-  await ctx.route("https://executive.compassmarketing.ai/today",async route=>{
+  await ctx.route("https://executive.compassmarketing.ai/**",async route=>{
+    if(!route.request().isNavigationRequest()) { await route.fulfill({status:204}); return; }
     executiveRequests++;
+    assert.equal(route.request().url(),"https://executive.compassmarketing.ai/today");
     assert.equal(route.request().headers().referer,undefined,"cross-origin switch never forwards a referrer");
     assert.equal(route.request().headers().authorization,undefined,"no delegated token is forwarded");
     await route.fulfill({status:200,contentType:"text/html",body:"<h1>Synthetic destination</h1>"});
