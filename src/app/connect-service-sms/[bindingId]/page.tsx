@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connectRehearsalEnabled } from "@/lib/connect-rehearsal";
-import { salesAdminClient } from "@/lib/compass-sales-server";
+import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ type Incoming = { sid: string; phone: string; body: string; receivedAt: string; 
 type Outgoing = { intentId: string; phone: string; attempt: string; delivery: string; providerSid: string | null;
   receipts: { status: string; error: string | null; at: string }[] };
 type Inbox = { inbound: Incoming[]; outbound: Outgoing[] };
-type Client = Awaited<ReturnType<typeof salesAdminClient>>;
+type Client = Awaited<ReturnType<typeof createClient>>;
 type RehearsalRpc = { rpc(name: "connect_service_sms_rehearsal_inbox", args: {p_binding: string}):
   PromiseLike<{data: unknown; error: unknown}> };
 const card = "rounded-2xl border border-[#c2d4ea] bg-white p-4 shadow-sm sm:p-6";
@@ -40,7 +40,13 @@ export default async function ServiceInboxPage({params}:{params:Promise<{binding
   // environment flag cannot open a hosted database route. Then recheck
   // agency admin auth AND the DB RPC's independently scoped binding/role.
   if (!connectRehearsalEnabled() || !isUuid(bindingId)) notFound();
-  const db: Client = await salesAdminClient();
+  const db: Client = await createClient();
+  const {data:{user}} = await db.auth.getUser();
+  if (!user) redirect("/login");
+  const member = await db.from("team_members").select("id,role").eq("auth_user_id",user.id).maybeSingle();
+  // Do not redirect staff/portal identities through the agency home, which
+  // can sign them out. A denied inbox read must leave their session untouched.
+  if (member.error || member.data?.role !== "admin") notFound();
   const result = await (db as unknown as RehearsalRpc).rpc("connect_service_sms_rehearsal_inbox",{p_binding:bindingId});
   const inbox = result.error ? null : parseInbox(result.data);
   if (!inbox) notFound();
