@@ -10,6 +10,7 @@ import { salesStage, stages, stageNames, usd, type Stage } from "@/lib/connect-s
 import type { InquiryRow } from "@/lib/inquiries-data";
 import { SalesEditor } from "./sales";
 import { FollowupEditor } from "./followups";
+import {businessZoneLabel,CONNECT_LEGACY_TIMEZONE} from "@/lib/connect-business-time";
 
 const tones = {
   new:"text-orange-800", contacted:"text-blue-800", estimate:"text-violet-800",
@@ -18,17 +19,16 @@ const tones = {
 const empty = {new:"No new inquiries", contacted:"No contacted leads", estimate:"No estimates pending", won:"No wins recorded", lost:"No losses recorded"};
 const button="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold text-blue-800 hover:bg-blue-50";
 const meta="flex items-center gap-1.5 text-xs text-slate-600";
-const stamp = new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",timeZone:"America/Chicago"});
-const short=(day:string)=>stamp.format(new Date(day+"T12:00:00Z"));
+const short=(day:string)=>new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",timeZone:"UTC"}).format(new Date(day+"T12:00:00Z"));
 const keyFor=(r:InquiryRow)=>[r.id,r.status_changed_at,r.connect_sale?.revision,r.connect_followup?.revision].join(":");
 
-function Totals({model}:{model:PipelineModel}) {
+function Totals({model,timeZone}:{model:PipelineModel;timeZone:string}) {
   const {open,stats,month}=model;
   const metrics=[
     {title:"Open opportunities",value:open.length,detail:open.filter(r=>salesStage(r)==="new").length+" new · "+open.filter(r=>salesStage(r)==="contacted").length+" contacted",icon:Users,color:"bg-blue-50 text-blue-800"},
     {title:"Open estimates",value:usd(stats.outstanding),detail:open.filter(r=>salesStage(r)==="estimate").length+" awaiting a decision",icon:FileText,color:"bg-violet-50 text-violet-800"},
-    {title:"Won this month",value:stats.booked.length,detail:monthLabel(month),icon:Trophy,color:"bg-orange-50 text-orange-800"},
-    {title:"Booked revenue",value:usd(stats.revenue),detail:monthLabel(month),icon:DollarSign,color:"bg-emerald-50 text-emerald-800"}
+    {title:"Won this month",value:stats.booked.length,detail:monthLabel(month,timeZone),icon:Trophy,color:"bg-orange-50 text-orange-800"},
+    {title:"Booked revenue",value:usd(stats.revenue),detail:monthLabel(month,timeZone),icon:DollarSign,color:"bg-emerald-50 text-emerald-800"}
   ];
   return <section aria-label="Pipeline totals" className="grid grid-cols-2 gap-y-4 rounded-2xl border border-slate-200 bg-white py-5 shadow-sm lg:grid-cols-4">
     {metrics.map(({title,value,detail,icon:Icon,color})=><div key={title} className="flex min-w-0 items-center gap-3 border-slate-200 px-3 even:border-l sm:px-5 lg:border-l lg:first:border-0">
@@ -59,7 +59,7 @@ function Badge({lead,priority}:{lead:InquiryRow;priority?:Priority}) {
   </div>;
 }
 
-function QuickEdit({lead,rows,now,target,close}:{lead:InquiryRow;rows:InquiryRow[];now:number;target?:Stage;close:()=>void}) {
+function QuickEdit({lead,rows,now,target,close,timeZone}:{lead:InquiryRow;rows:InquiryRow[];now:number;target?:Stage;close:()=>void;timeZone:string}) {
   const modal=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
     const dialog=modal.current!;
@@ -73,17 +73,18 @@ function QuickEdit({lead,rows,now,target,close}:{lead:InquiryRow;rows:InquiryRow
       <button className={button+" shrink-0"} type="button" onClick={close} aria-label="Close editor"><X className="size-5"/></button>
     </div>
     <p className="mb-3 text-sm text-slate-600">Save one change at a time. Closing without saving leaves the record unchanged.</p>
-    <SalesEditor lead={lead} rows={rows} now={now} target={target}/>
-    <FollowupEditor lead={lead} now={now}/>
+    <SalesEditor lead={lead} rows={rows} now={now} target={target} timeZone={timeZone}/>
+    <FollowupEditor lead={lead} now={now} timeZone={timeZone}/>
   </dialog>;
 }
 
 type Props={
   model:PipelineModel; leadLink:(id:string)=>string; browse:(stage:string)=>void; preview:boolean;
-  now:number; today:string; attention:boolean; list:boolean; setList:(next:boolean)=>void; toggle:()=>void;
+  now:number; today:string; timeZone?:string; attention:boolean; list:boolean; setList:(next:boolean)=>void; toggle:()=>void;
 };
 
-export function SalesPipeline({model,leadLink,browse,preview,now,today,attention,list,setList,toggle}:Props) {
+export function SalesPipeline({model,leadLink,browse,preview,now,today,timeZone=CONNECT_LEGACY_TIMEZONE,attention,list,setList,toggle}:Props) {
+  const stamp=new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",timeZone});
   const [query,setQuery]=useState("");
   const [expanded,setExpanded]=useState<Stage[]>([]);
   const [edit,setEdit]=useState<{key:string;target?:Stage}|null>(null);
@@ -98,7 +99,7 @@ export function SalesPipeline({model,leadLink,browse,preview,now,today,attention
     const stage=salesStage(r),sale=r.connect_sale;
     const value=stage==="won"?sale?.agreed:stage==="estimate"?sale?.estimate:null;
     const contact=r.connect_source?.lastContact;
-    const age=contact?daysSince(contact.at,today):null;
+    const age=contact?daysSince(contact.at,today,timeZone):null;
     const last=contact?contact.method+" · "+(age===0?"Today":age===1?"Yesterday":stamp.format(new Date(contact.at))):"No contact logged";
     const href=leadLink(r.id);
     const source=r.location||(r.connect_source?.route==="Phone call"?"Business line":r.page_url?inquiryWebsite(r.page_url):r.connect_source?.route||"Inquiry");
@@ -145,7 +146,7 @@ export function SalesPipeline({model,leadLink,browse,preview,now,today,attention
   }
 
   return <section aria-label="Lead pipeline">
-    <Totals model={model}/>
+    <Totals model={model} timeZone={timeZone}/>
     <div className="my-5 flex flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-2">
         <button type="button" role="switch" aria-checked={attention} onClick={toggle}
@@ -156,7 +157,7 @@ export function SalesPipeline({model,leadLink,browse,preview,now,today,attention
         <details className="relative">
           <summary className="grid size-10 cursor-pointer list-none place-items-center text-slate-600" aria-label="What needs attention?"><CircleHelp className="size-5"/></summary>
           <p className="absolute right-0 z-10 w-64 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700 shadow-lg">
-            Follow-ups due today or overdue come first. Without a scheduled follow-up, New leads older than seven days, Contacted leads and open estimates also appear here. Dates use Central time.
+            Follow-ups due today or overdue come first. Without a scheduled follow-up, New leads older than seven days, Contacted leads and open estimates also appear here. Dates use {businessZoneLabel(timeZone)} time.
           </p>
         </details>
       </div>
@@ -207,6 +208,6 @@ export function SalesPipeline({model,leadLink,browse,preview,now,today,attention
           </section>;
         })}
       </div>}
-    {!preview&&selected&&<QuickEdit key={keyFor(selected)} lead={selected} rows={jobs} now={now} target={edit?.target} close={()=>setEdit(null)}/>}
+    {!preview&&selected&&<QuickEdit key={keyFor(selected)} lead={selected} rows={jobs} now={now} timeZone={timeZone} target={edit?.target} close={()=>setEdit(null)}/>}
   </section>;
 }

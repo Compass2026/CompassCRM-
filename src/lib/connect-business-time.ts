@@ -18,3 +18,11 @@ export function businessDay(now: number, timeZone = CONNECT_LEGACY_TIMEZONE) {
   }).formatToParts(now);
   return ["year","month","day"].map(k => parts.find(p => p.type === k)?.value).join("-");
 }
+
+export function businessZoneLabel(timeZone=CONNECT_LEGACY_TIMEZONE) {
+  return ({"America/Chicago":"Central","America/Los_Angeles":"Pacific","America/New_York":"Eastern","America/Denver":"Mountain","UTC":"UTC"} as Record<string,string>)[timeZone]??timeZone;
+}
+export function formatConnectWhen(value:string|null|undefined,timeZone=CONNECT_LEGACY_TIMEZONE){
+  if(!value)return "—";
+  return new Date(value).toLocaleString("en-US",{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",timeZone});
+}

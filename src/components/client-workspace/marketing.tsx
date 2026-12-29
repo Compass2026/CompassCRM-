@@ -3,6 +3,7 @@ import { ArrowUpRight, Globe2, Eye, Users, Newspaper, CalendarDays, ArrowRight, 
 import type { InquiryRow } from "@/lib/inquiries-data";
 import type { Article } from "@/lib/compass-connect";
 import { centralDay } from "@/lib/connect-followups";
+import {businessZoneLabel,CONNECT_LEGACY_TIMEZONE} from "@/lib/connect-business-time";
 import { estimatedReturn, priorEnd, trafficSeries, type Marketing, type Site, type Channel } from "@/lib/connect-marketing";
 import { breakdown, intakeSummary, route } from "@/lib/connect-sources";
 import { salesStage, stageNames, usd } from "@/lib/connect-sales";
@@ -20,7 +21,7 @@ const date=(iso:string)=>new Date(iso+"T12:00:00Z").toLocaleDateString("en-US",{
 const range=(end:string)=>date(end.slice(0,7)+"-01")+"–"+Number(end.slice(-2));
 const monthEnd=(day:string)=>new Date(Date.UTC(+day.slice(0,4),+day.slice(5,7),0,12)).toISOString().slice(0,10);
 const inPeriod=(day:string,end:string)=>day.slice(0,7)===end.slice(0,7)&&day<=end;
-const dayOf=(at:string)=>centralDay(Date.parse(at));
+const dayOf=(at:string,timeZone:string)=>centralDay(Date.parse(at),timeZone);
 const external={target:"_blank",rel:"noopener noreferrer"};
 const tabs=["Overview","Compass work","Sales & ROI"];
 const categories=["All work","Articles","Site updates","Social posts","Upcoming"];
@@ -89,11 +90,11 @@ function Articles({items,featured=false}:{items:Article[];featured?:boolean}){
   </div>;
 }
 
-function Channels({channels,category,end}:{channels:Channel[];category?:string;end:string}){
-  const when=(at:string)=>new Date(at).toLocaleString("en-US",{timeZone:"America/Chicago",dateStyle:"medium",timeStyle:"short"})+" Central";
+function Channels({channels,category,end,timeZone}:{channels:Channel[];category?:string;end:string;timeZone:string}){
+  const when=(at:string)=>new Date(at).toLocaleString("en-US",{timeZone,dateStyle:"medium",timeStyle:"short"})+" "+businessZoneLabel(timeZone);
   return <div className="grid items-start gap-4 md:grid-cols-2">{channels.map(c=>{
     const name=c.name??(c.platform==="facebook"?"Facebook":"Google Business Profile");
-    const live=c.posts.filter(p=>p.state==="published"&&(!end||inPeriod(dayOf(p.at),end)));
+    const live=c.posts.filter(p=>p.state==="published"&&(!end||inPeriod(dayOf(p.at,timeZone),end)));
     const queued=c.posts.filter(p=>p.state==="scheduled").sort((a,b)=>a.at.localeCompare(b.at));
     const recent=live[0];
     return <section key={c.page??name} aria-label={name} className={panel}>
@@ -106,9 +107,9 @@ function Channels({channels,category,end}:{channels:Channel[];category?:string;e
         <p className={note+" mt-3"}>{live.length?number(live.length)+" published":"No verified posts for this period."}</p>
         {recent?.url&&<div className="mt-2 rounded-xl bg-slate-50 px-3 pt-3">
           {recent.excerpt&&<p className="break-words text-sm">{recent.excerpt}{recent.excerpt.length===180?"…":""}</p>}
-          <a className={link} href={recent.url} {...external}>View {recent.format?.toLowerCase()??"post"} · {date(dayOf(recent.at))} <ArrowUpRight className="size-4"/></a>
+          <a className={link} href={recent.url} {...external}>View {recent.format?.toLowerCase()??"post"} · {date(dayOf(recent.at,timeZone))} <ArrowUpRight className="size-4"/></a>
         </div>}
-        {category&&live.slice(1).map(p=>p.url&&<a className={link+" mr-4"} key={p.url} href={p.url} {...external}>View {p.format?.toLowerCase()??"post"} · {date(dayOf(p.at))} <ArrowUpRight className="size-4"/></a>)}
+        {category&&live.slice(1).map(p=>p.url&&<a className={link+" mr-4"} key={p.url} href={p.url} {...external}>View {p.format?.toLowerCase()??"post"} · {date(dayOf(p.at,timeZone))} <ArrowUpRight className="size-4"/></a>)}
       </>}
       {category!=="Social posts"&&<>
         <p className={note+" mt-3"}>{queued.length?queued.length+" scheduled":c.state==="enabled"?"No upcoming posts scheduled.":"Schedule unavailable"}</p>
@@ -198,10 +199,10 @@ function Website({site,end,forms,articles,focus,archive}:{site:Site;end:string;f
   </article>;
 }
 
-type Props={articles:Article[];marketing:Marketing|null;rows:InquiryRow[];jobs:InquiryRow[];now:number};
-export function ConnectMarketing({articles,marketing,rows,jobs,now}:Props){
+type Props={articles:Article[];marketing:Marketing|null;rows:InquiryRow[];jobs:InquiryRow[];now:number;timeZone?:string};
+export function ConnectMarketing({articles,marketing,rows,jobs,now,timeZone=CONNECT_LEGACY_TIMEZONE}:Props){
   const top=useRef<HTMLDivElement>(null);
-  const today=centralDay(now);
+  const today=centralDay(now,timeZone);
   const [tab,setTab]=useState(0),[metric,setMetric]=useState(0);
   const [host,setHost]=useState(""),[end,setEnd]=useState(today);
   const [category,setCategory]=useState(categories[0]),[all,setAll]=useState(false);
@@ -219,9 +220,9 @@ export function ConnectMarketing({articles,marketing,rows,jobs,now}:Props){
   const published=archive.filter(a=>inPeriod(a.date,end));
   const work=allDates?archive:published;
   const featured=(published.length?published:archive).slice(0,3);
-  const updates=scoped.filter(s=>s.pushed&&(allDates||inPeriod(dayOf(s.pushed),end)));
+  const updates=scoped.filter(s=>s.pushed&&(allDates||inPeriod(dayOf(s.pushed,timeZone),end)));
   const leads=jobs.filter(r=>Date.parse(r.received_at)<=now&&(!selected||(route(r)==="Website form"&&inquiryWebsite(r.page_url)===selected)));
-  const dated=leads.map(r=>({r,day:dayOf(r.received_at)}));
+  const dated=leads.map(r=>({r,day:dayOf(r.received_at,timeZone)}));
   const received=dated.filter(x=>inPeriod(x.day,end)).map(x=>x.r);
   const totalOn=(d:string)=>dated.filter(x=>inPeriod(x.day,d)).length;
   const intake=intakeSummary(received,inquiryWebsite);
@@ -304,7 +305,7 @@ export function ConnectMarketing({articles,marketing,rows,jobs,now}:Props){
       </section>
       <div className="flex flex-wrap items-center justify-between"><h3 className={heading}>Social channels · All websites</h3>
         <button className={link} onClick={()=>go(1,"Social posts")}>View posts <ArrowRight className="size-4"/></button></div>
-      <Channels channels={channels} end={end}/>
+      <Channels channels={channels} timeZone={timeZone} end={end}/>
     </>}
     {tab===1&&<>
       <h3 className={heading}>What Compass is doing for you</h3>
@@ -323,9 +324,9 @@ export function ConnectMarketing({articles,marketing,rows,jobs,now}:Props){
         <h3 className={heading}>Latest site updates</h3>
         {!updates.length&&<p className={note}>No latest site update falls in this period.</p>}
         {updates.map(s=><div className="mt-3 flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-3 text-sm" key={s.host}>
-          <strong className="min-w-0 break-words">{s.host}</strong><span>Site updated · {date(dayOf(s.pushed!))}, {dayOf(s.pushed!).slice(0,4)}</span></div>)}
+          <strong className="min-w-0 break-words">{s.host}</strong><span>Site updated · {date(dayOf(s.pushed!,timeZone))}, {dayOf(s.pushed!,timeZone).slice(0,4)}</span></div>)}
       </section>}
-      {(category==="All work"||social)&&<><p className={note}>Social channels · All websites</p><Channels channels={channels} category={category} end={allDates?"":end}/></>}
+      {(category==="All work"||social)&&<><p className={note}>Social channels · All websites</p><Channels channels={channels} timeZone={timeZone} category={category} end={allDates?"":end}/></>}
     </>}
     {tab===2&&<Sales key={end} rows={rows} jobs={jobs} received={received} end={end}/>}
   </div>;

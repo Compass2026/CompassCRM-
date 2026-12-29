@@ -5,7 +5,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, FileText, History, Lock, Mail, Me
 import { NoteForm } from "@/components/inquiries/inquiry-forms";
 import type { InquiryRow, NoteRow, EventRow } from "@/lib/inquiries-data";
 import { primaryLead, route } from "@/lib/connect-sources";
-import { formatWhen } from "@/lib/inquiries";
+import {CONNECT_LEGACY_TIMEZONE,formatConnectWhen} from "@/lib/connect-business-time";
 import { initials, intakeLabel, listLabel } from "./lead-list";
 import { ChannelHistory } from "./channel-history";
 import { SalesBadge, SalesEditor } from "./sales";
@@ -24,9 +24,9 @@ const channels=[
   {id:"call",label:"Calls",icon:Phone},
 ] as const;
 
-export function LeadRecord({lead,rows,visible,basePath,leadLink,now,preview,notes,events,connected,stage,tool,showPhone,openPipeline,onStep}:{
+export function LeadRecord({lead,rows,visible,basePath,leadLink,now,timeZone=CONNECT_LEGACY_TIMEZONE,preview,notes,events,connected,stage,tool,showPhone,openPipeline,onStep}:{
   lead:InquiryRow; rows:InquiryRow[]; visible:InquiryRow[]; basePath:string; leadLink:(id:string)=>string;
-  now:number; preview:boolean; notes:NoteRow[]; events:EventRow[]; connected:boolean; stage:string;
+  now:number; timeZone?:string; preview:boolean; notes:NoteRow[]; events:EventRow[]; connected:boolean; stage:string;
   tool:string|null; showPhone:()=>void; openPipeline:()=>void; onStep:(index:number)=>void;
 }){
   const [channel,setChannel]=useState(tool==="sms"||tool==="call"?tool:lead.email?"email":"sms");
@@ -71,7 +71,7 @@ export function LeadRecord({lead,rows,visible,basePath,leadLink,now,preview,note
         <section className={panel} aria-label="Original inquiry">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 font-semibold"><FileText className="size-5 text-blue-800"/>Original inquiry</h2>
-            <time className="text-xs text-slate-600" dateTime={lead.received_at}>{formatWhen(lead.received_at)}</time>
+            <time className="text-xs text-slate-600" dateTime={lead.received_at}>{formatConnectWhen(lead.received_at,timeZone)}</time>
           </div>
           {lead.service_type&&<h3 className="mb-2 break-words text-xl font-semibold">{lead.service_type}</h3>}
           <p className="max-h-64 overflow-auto whitespace-pre-wrap break-words leading-6">{lead.message}</p>
@@ -80,13 +80,13 @@ export function LeadRecord({lead,rows,visible,basePath,leadLink,now,preview,note
         {!!related.length&&<details className="rounded-xl border border-amber-200 bg-amber-50 px-4 text-sm">
           <summary className="cursor-pointer py-3 font-medium"><Repeat2 className="mr-2 inline size-4"/>{related.length} other {related.length===1?"inquiry shares":"inquiries share"} this phone or email</summary>
           <p>Review each request before linking it to a job. Shared details alone never merge leads.</p>
-          {related.map(r=><Link key={r.id} href={leadLink(r.id)} className="block break-words py-3 font-semibold text-blue-800">{r.name} · {r.service_type||route(r)} · {formatWhen(r.received_at)}</Link>)}
+          {related.map(r=><Link key={r.id} href={leadLink(r.id)} className="block break-words py-3 font-semibold text-blue-800">{r.name} · {r.service_type||route(r)} · {formatConnectWhen(r.received_at,timeZone)}</Link>)}
         </details>}
         <section className={panel+" scroll-mt-4"} id="conversation">
           <div className="flex flex-wrap justify-between gap-2">
             <h2 className="text-lg font-semibold">Inbox</h2>
             <span className="text-xs text-slate-600">{lead.connect_source?.lastContact?
-              lead.connect_source.lastContact.method+" · "+formatWhen(lead.connect_source.lastContact.at):"No contact logged"}</span>
+              lead.connect_source.lastContact.method+" · "+formatConnectWhen(lead.connect_source.lastContact.at,timeZone):"No contact logged"}</span>
           </div>
           <div className="mb-2 flex flex-wrap items-center gap-x-3 border-b border-slate-100" role="group" aria-label="Reply channel">
             {channels.map(({id,label,icon:Icon})=><button type="button" key={id} aria-pressed={channel===id} onClick={()=>setChannel(id)}
@@ -106,18 +106,18 @@ export function LeadRecord({lead,rows,visible,basePath,leadLink,now,preview,note
       </div>
       <aside className="min-w-0 space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
         {primaryLead(lead)&&<div>
-          <fieldset disabled={preview} className="min-w-0"><SalesEditor key={(lead.connect_sale?.revision??0)+":"+lead.status_changed_at} readOnly={preview} lead={lead} rows={rows} now={now}/></fieldset>
+          <fieldset disabled={preview} className="min-w-0"><SalesEditor key={(lead.connect_sale?.revision??0)+":"+lead.status_changed_at} readOnly={preview} lead={lead} rows={rows} now={now} timeZone={timeZone}/></fieldset>
           <button type="button" className={link} onClick={openPipeline}>View pipeline</button>
         </div>}
         <fieldset id="next-followup" disabled={preview} className="min-w-0 scroll-mt-4">
-          <FollowupEditor key={lead.connect_followup?.revision??0} readOnly={preview} lead={lead} now={now}/>
+          <FollowupEditor key={lead.connect_followup?.revision??0} readOnly={preview} lead={lead} now={now} timeZone={timeZone}/>
         </fieldset>
         <details className={panel}>
           <summary className="cursor-pointer font-semibold"><Lock className="mr-2 inline size-4"/>Internal notes ({notes.length})</summary>
           <p className="my-3 text-xs text-slate-500">Notes stay in Compass and are never sent to the lead.</p>
           {notes.map(n=><article key={n.id} className="mb-3 rounded-lg bg-slate-50 p-3 text-sm">
             <p className="whitespace-pre-wrap break-words">{n.body}</p>
-            <p className="text-xs text-slate-500">{n.author_name} · {formatWhen(n.created_at)}</p>
+            <p className="text-xs text-slate-500">{n.author_name} · {formatConnectWhen(n.created_at,timeZone)}</p>
           </article>)}
           {!preview&&<NoteForm inquiryId={lead.id} path={basePath}/>}
         </details>
@@ -126,7 +126,7 @@ export function LeadRecord({lead,rows,visible,basePath,leadLink,now,preview,note
         </fieldset>
       </aside>
       <div id="lead-history" className={panel+" scroll-mt-4 lg:col-start-1 lg:row-start-2"}>
-        <LeadHistory lead={lead} notes={notes} events={events}/>
+        <LeadHistory lead={lead} notes={notes} events={events} timeZone={timeZone}/>
       </div>
     </div>
   </ChannelHistory>;

@@ -8,6 +8,7 @@ import { ClientWorkspace } from "@/components/client-workspace/workspace";
 import { InquiryList } from "@/components/inquiries/inquiry-views";
 import { isInquiryStatus } from "@/lib/inquiries";
 import { isUuid } from "@/lib/tasks";
+import {candidateRpc,connectRehearsalEnabled,parseBaseline} from "@/lib/connect-rehearsal";
 export default async function PortalInquiriesPage({
   searchParams,
 }: {
@@ -54,12 +55,14 @@ export default async function PortalInquiriesPage({
   if (lead && !detail?.inquiry) notFound();
   // eslint-disable-next-line react-hooks/purity -- Request-time server snapshot.
   const now = Date.now();
+  const baseline=connectRehearsalEnabled()&&articles?parseBaseline((await candidateRpc(supabase,"connect_baseline_read",{p_client:on.client_id})).data):null;
   return (
     <ClientWorkspace
       clientId={on.client_id}
       businessName={client.name || "Your business"}
       rows={list.rows}
       now={now}
+      timeZone={baseline?.timeZone}
       total={list.counts.all}
       selected={detail?.inquiry ?? null}
       notes={detail?.notes ?? []}

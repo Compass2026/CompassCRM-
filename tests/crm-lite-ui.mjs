@@ -720,6 +720,71 @@ try {
   assert.equal(await totalBooked.innerText(),"$28,500.00");
   assert.equal(sql(`select count(*) from notification_jobs where inquiry_id='${manualId}'`),"0");
   ok("Persistent prototype: admin creates lead, reload proves DB save; scoped portal reopens, saves followup and won $28,500 on mobile; other client denied and no alerts");
+
+  // A historical UTC month boundary (same semantics as Jan 1 07:00 UTC).
+  // Both fixtures intentionally have the same timestamp; actual calendar month
+  // differs by business zone, never by browser or user locale.
+  sql(`update inquiries set received_at='2026-12-01T07:00:00Z',submitted_at='2026-12-01T07:00:00Z' where id='${manualId}';
+       update portal_users set access_scope='leads_only' where auth_user_id='${PORTAL_B.id}';
+       update crm_lite_settings set workspace_enabled=true where client_id='${CLIENT_B}';
+       insert into connect_pilot_access(portal_user_id,client_id) select id,client_id from portal_users where auth_user_id='${PORTAL_B.id}'`);
+  await team.goto(`${rehearsalBase}/${CLIENT_B}`,{waitUntil:"networkidle"});
+  await team.getByLabel("Business time zone").selectOption("America/Los_Angeles");
+  await team.getByRole("button",{name:"Prepare workspace"}).click();
+  await team.getByRole("heading",{name:"Add a lead"}).waitFor();
+  await team.getByLabel("Contact name").fill("Synthetic Pacific lead");
+  await team.getByLabel("Email",{exact:true}).fill("persisted@example.test");
+  await team.getByLabel("Phone (international format)").fill("+12025550125");
+  await team.getByLabel("Service",{exact:true}).fill("Synthetic repair");
+  await team.getByLabel("Inquiry message").fill("Synthetic Pacific request.");
+  await team.getByRole("button",{name:"Save manual lead"}).click();
+  await team.getByRole("status").filter({hasText:"Lead saved: Synthetic Pacific lead"}).waitFor();
+  const pacificId=sql(`select id from inquiries where client_id='${CLIENT_B}' and name='Synthetic Pacific lead'`);
+  assert.match(pacificId,/^[a-f0-9-]{36}$/);
+  sql(`update inquiries set received_at='2026-12-01T07:00:00Z',submitted_at='2026-12-01T07:00:00Z' where id='${pacificId}'`);
+  assert.equal(sql(`select count(distinct contact_id) from inquiries where id in ('${manualId}','${pacificId}')`),"2");
+  // Central dashboard selects December and includes A's boundary lead.
+  await portal.goto(`${base}/portal/inquiries`,{waitUntil:"networkidle"});
+  await pilotNav.getByText("Dashboard").click();
+  await portal.getByLabel("Performance month").selectOption("2026-12");
+  await performance.getByRole("button",{name:/Inquiries/}).first().click();
+  await portal.getByLabel("Search leads").fill("Synthetic persisted lead");
+  const centralLink=portal.getByRole("link",{name:/^Synthetic persisted lead/});
+  await centralLink.waitFor();
+  assert.match(await centralLink.locator("..").innerText(),/Dec 1/);
+  // Pacific local reception is Nov 30, not Dec 1.
+  await other.goto(`http://localhost:${port}/portal/inquiries`,{waitUntil:"networkidle"});
+  const pacificNav=other.getByRole("navigation",{name:"Compass Connect"});
+  const pacificPerformance=other.getByRole("region",{name:"Monthly performance"});
+  await pacificPerformance.waitFor();
+  await other.getByLabel("Performance month").selectOption("2026-11");
+  await pacificPerformance.getByRole("button",{name:/Inquiries/}).first().click();
+  await other.getByLabel("Search leads").fill("Synthetic Pacific lead");
+  const pacificLink=other.getByRole("link",{name:/^Synthetic Pacific lead/});
+  await pacificLink.waitFor();
+  assert.match(await pacificLink.locator("..").innerText(),/Nov 30/);
+  await pacificLink.click();
+  await other.getByRole("heading",{name:"Synthetic Pacific lead",exact:true}).waitFor();
+  const pacificFollow=other.getByRole("region",{name:"Lead follow-up"});
+  await pacificFollow.getByLabel("Next step").fill("Pacific next action");
+  await pacificFollow.getByLabel("Due date (Pacific)").fill("2026-11-30");
+  await pacificFollow.getByRole("button",{name:"Schedule follow-up"}).click();
+  await pacificFollow.getByRole("button",{name:"Reschedule"}).waitFor();
+  const pacificSale=other.getByRole("region",{name:"Lead sales"});
+  await pacificSale.getByLabel("Sales stage").selectOption("won");
+  await pacificSale.getByLabel("Agreed amount ($)").fill("2200");
+  assert.equal(await pacificSale.getByLabel("Outcome date (Pacific)").getAttribute("min"),"2026-11-30");
+  await pacificSale.getByLabel("Outcome date (Pacific)").fill("2026-11-30");
+  await pacificSale.getByRole("button",{name:"Save sales"}).click();
+  await other.getByText("Sales · Won",{exact:true}).first().waitFor();
+  await other.reload({waitUntil:"networkidle"});
+  assert.equal(await pacificSale.getByLabel("Sales stage").inputValue(),"won");
+  assert.equal(sql(`select outcome_on from connect_sales where inquiry_id='${pacificId}' order by revision desc limit 1`),"2026-11-30");
+  await pacificNav.getByText("Dashboard").click();
+  await other.getByLabel("Performance month").selectOption("2026-11");
+  await pacificPerformance.getByText("$2,200.00",{exact:true}).first().waitFor();
+  assert.equal(await other.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  ok("Configured Central and Pacific business months, lead dates, follow-ups and won-date reporting agree on the actual signed-in browser; legacy pilot still defaults Central");
   assert.equal(twilio.sent.length, 0, "no text was sent");
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);

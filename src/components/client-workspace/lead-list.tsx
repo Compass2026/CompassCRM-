@@ -7,6 +7,7 @@ import { salesStage } from "@/lib/connect-sales";
 import { primaryLead, route } from "@/lib/connect-sources";
 import type { InquiryRow } from "@/lib/inquiries-data";
 import { SalesBadge } from "./sales";
+import {CONNECT_LEGACY_TIMEZONE} from "@/lib/connect-business-time";
 
 const tabs = [
   ["","All leads"],["new","New"],["contacted","Contacted"],["due","Follow-up due"],
@@ -32,15 +33,15 @@ export function intakeLabel(r:InquiryRow) {
   return route(r)==="Phone call"?"Business line":inquiryWebsite(r.page_url);
 }
 
-function shortDate(value:string) {
-  return new Date(value).toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"America/Chicago"});
+function shortDate(value:string,timeZone:string) {
+  return new Date(value).toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone});
 }
 
 const select="min-h-11 min-w-0 max-w-full rounded-xl border border-slate-200 bg-white px-3 text-sm";
 const cols="xl:grid xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1.28fr)_minmax(0,.86fr)_minmax(0,.94fr)_minmax(0,1fr)_166px] xl:items-center xl:gap-3";
 
 type Props={
-  candidates:InquiryRow[]; matches:InquiryRow[]; visible: InquiryRow[]; repeats:Set<string>; today:string;
+  candidates:InquiryRow[]; matches:InquiryRow[]; visible: InquiryRow[]; repeats:Set<string>; today:string; timeZone?:string;
   status:string; setStatus:(s:string)=>void; intake:string; setIntake:(s:string)=>void;
   query:string; setQuery:(s:string)=>void; website:string; websites:string[]; setWebsite:(s:string)=>void;
   month:string; clearMonth:()=>void; repeatOnly:boolean; toggle:()=>void; reset:()=>void;
@@ -53,7 +54,7 @@ function Reminder({active,today,href}:{active:Followup|null;today:string;href:st
   </Link>;
 }
 
-export function LeadList({candidates,matches,visible,repeats,today,status,setStatus,intake,setIntake,
+export function LeadList({candidates,matches,visible,repeats,today,timeZone=CONNECT_LEGACY_TIMEZONE,status,setStatus,intake,setIntake,
   query,setQuery,website,websites,setWebsite,month,clearMonth,repeatOnly,toggle,reset,pageNumber,setPage,leadLink}:Props) {
   const {page,last,items}=pageOf(visible,pageNumber);
   const count=matches.filter(r=>repeats.has(r.id)).length;
@@ -117,11 +118,11 @@ export function LeadList({candidates,matches,visible,repeats,today,status,setSta
             <div className="min-w-0 text-xs">
               <div className="flex min-w-0 items-center gap-1.5 text-sm font-medium"><Icon aria-hidden className="size-4 shrink-0 text-slate-500"/>
                 <span className="break-all">{intakeLabel(row)}</span></div>
-              <span className="text-slate-600">{shortDate(row.received_at)} · {method}</span>
+              <span className="text-slate-600">{shortDate(row.received_at,timeZone)} · {method}</span>
             </div>
             <div className="min-w-0 max-w-28 text-xs xl:max-w-none">{primaryLead(row)?<SalesBadge row={row}/>:row.connect_source?.kind==="test"?"Internal test":"Linked"}</div>
             <p className="col-span-2 text-xs text-slate-600 xl:col-span-1"><span className="xl:sr-only">Last contact · </span>
-              {lastContact?lastContact.method+" · "+shortDate(lastContact.at):"No contact logged"}</p>
+              {lastContact?lastContact.method+" · "+shortDate(lastContact.at,timeZone):"No contact logged"}</p>
             <div className="min-w-0">{row.status!=="closed" && row.connect_source?.kind!=="test"?
               <Reminder active={f&&f.action!=="completed"?f:null} today={today} href={href}/>:<span className="text-xs text-slate-500">Paused</span>}</div>
             <div className="flex flex-wrap items-center gap-1">

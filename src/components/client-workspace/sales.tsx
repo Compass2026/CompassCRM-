@@ -3,6 +3,7 @@ import { useActionState, useState } from "react";
 import { saveConnectSale } from "@/app/inquiry-actions";
 import type { InquiryRow } from "@/lib/inquiries-data";
 import { centralDay } from "@/lib/connect-followups";
+import {businessZoneLabel,CONNECT_LEGACY_TIMEZONE} from "@/lib/connect-business-time";
 import { salesStage, stageNames, stages, type Stage } from "@/lib/connect-sales";
 
 const input="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm";
@@ -18,14 +19,14 @@ export function SalesBadge({row}:{row:InquiryRow}) {
 }
 
 const dollars=(n?:number|null)=>n==null?"":(n/100).toFixed(2);
-export function SalesEditor({readOnly=false,lead,rows,now,target}:{target?:Stage;readOnly?:boolean;lead:InquiryRow;rows:InquiryRow[];now:number}) {
+export function SalesEditor({readOnly=false,lead,rows,now,target,timeZone=CONNECT_LEGACY_TIMEZONE}:{target?:Stage;readOnly?:boolean;lead:InquiryRow;rows:InquiryRow[];now:number;timeZone?:string}) {
   const saved=lead.connect_sale;
   const initial=salesStage(lead);
   const [stage,setStage]=useState<string>(target ?? (initial==="closed"?"":initial));
   const [estimate,setEstimate]=useState(dollars(saved?.estimate));
   const [agreed,setAgreed]=useState(dollars(saved?.agreed ?? (target==="won" ? saved?.estimate : null)));
   const [reason,setReason]=useState(saved?.reason??"");
-  const today=centralDay(now);
+  const today=centralDay(now,timeZone);
   const [date,setDate]=useState(saved?.outcome??today);
   const [state,action,pending]=useActionState(saveConnectSale.bind(null,lead.id,saved?.revision??0,lead.status,lead.status_changed_at),null);
   const outcome=stage==="won"||stage==="lost";
@@ -55,8 +56,8 @@ export function SalesEditor({readOnly=false,lead,rows,now,target}:{target?:Stage
             value={agreed} onChange={e=>setAgreed(e.target.value)}/></label>}
         {stage==="lost"&&<label className="min-w-0">Reason lost
           <input className={input} name="reason" required maxLength={200} value={reason} onChange={e=>setReason(e.target.value)}/></label>}
-        {outcome&&<label className="min-w-0">Outcome date (Central)
-          <input className={input} name="outcome" type="date" min={centralDay(Date.parse(lead.received_at))} max={today}
+        {outcome&&<label className="min-w-0">Outcome date ({businessZoneLabel(timeZone)})
+          <input className={input} name="outcome" type="date" min={centralDay(Date.parse(lead.received_at),timeZone)} max={today}
             required value={date} onChange={e=>setDate(e.target.value)}/></label>}
         {prior&&<label className="flex items-center gap-3 rounded-lg bg-amber-50 p-3 text-amber-900 sm:col-span-2">
           <input type="checkbox" className="size-5 shrink-0" required name="distinct" value="yes"/>
