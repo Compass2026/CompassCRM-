@@ -40,7 +40,10 @@ export async function runContactImport(clientId:string,_previous:ContactImportSt
   const {supabase}=await requireRehearsalAdmin(clientId);
   const mode=formValue(form,"mode");
   if(mode!=="preview"&&mode!=="apply")return {kind:"error",message:"Choose preview or approve an existing preview."};
-  const csv=formValue(form,"csv");
+  // HTML form submission normalizes textarea newlines to CRLF, while the
+  // controlled textarea uses LF. Match the visible text exactly after normalizing
+  // line endings only; the canonical parsed row/hash and DB stale check remain.
+  const csv=formValue(form,"csv").replace(/\r\n?/g,"\n");
   const parsed=parseContactCsv(csv);
   if(!parsed.ok)return {kind:"error",message:parsed.error};
   if(mode==="apply"&&formValue(form,"confirm")!=="yes")return {kind:"error",message:"Confirm that only ready rows should be imported."};

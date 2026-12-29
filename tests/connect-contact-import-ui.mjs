@@ -23,7 +23,16 @@ export async function verifyCanonicalContactImport({team,other,managerPage,port,
   assert.match(await preview.locator("[data-import-row='4']").innerText(),/Review conflict/);
   assert.match(await preview.locator("[data-import-row='5']").innerText(),/Review conflict/);
   assert.equal(sql(`select count(*) from contacts where client_id='${clientA}'`),contactsBefore,"preview is contact read-only");
-  await team.getByRole("checkbox",{name:/I approve importing ready rows only/}).check();
+  // An actual edit must close the confirmation gate, even though HTML
+  // normalizes textarea line endings on submission.
+  const csvInput=team.getByLabel("Contact CSV");
+  const reviewedCsv=await csvInput.inputValue();
+  await csvInput.fill(reviewedCsv.replace("Harbor synthetic","Harbor edited"));
+  await team.getByRole("alert").filter({hasText:"CSV changed. Preview the revised CSV again."}).waitFor();
+  assert.equal(await team.getByRole("checkbox",{name:/I approve importing ready rows only/}).count(),0);
+  await csvInput.fill(reviewedCsv);
+  await team.getByRole("button",{name:"Preview contact import"}).click();
+  await preview.getByRole("checkbox",{name:/I approve importing ready rows only/}).check();
   await team.getByRole("button",{name:"Import 1 ready contact"}).click();
   await team.getByRole("status").filter({hasText:"Import complete: 1 contact added. No lead or consent created."}).waitFor();
   assert.equal(sql(`select count(*) from contacts where client_id='${clientA}' and source='import' and email='${domain}' and phone_e164='${phone}'`),"1");
