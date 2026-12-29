@@ -92,16 +92,16 @@ export default async function DashboardPage() {
   return (
     // data-wide-page lets the app shell widen past its default column.
     <div data-wide-page className="space-y-6 sm:space-y-8">
-      <div className="surface-tint space-y-4 p-4 sm:p-5">
+      <div className="game-hero space-y-5" data-game-view="dashboard">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
           <div className="space-y-1">
-            <p className="eyebrow">Compass Client Platform</p>
-            <h1 className="page-title kicker">Dashboard</h1>
-            <p className="text-sm text-muted-foreground">
+            <p className="game-eyebrow">Compass Client Platform</p>
+            <h1 className="mt-1">Dashboard</h1>
+            <p className="game-hero-copy">
               Every client, what is blocked, and what is waiting on a person.
             </p>
           </div>
-          <p className="rounded-full bg-card px-3 py-1 text-sm font-medium text-navy-700 ring-1 ring-royal-100">{today}</p>
+          <p className="game-pill font-semibold">{today}</p>
         </div>
 
         <section aria-label="At a glance" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -110,6 +110,7 @@ export default async function DashboardPage() {
             value={allClients.length}
             caption={`${active} active · ${launching} launching`}
             icon={<UsersIcon />}
+            gameTone="teal"
             href="/clients"
           />
           <StatTile
@@ -117,6 +118,7 @@ export default async function DashboardPage() {
             value={`${launchDone}/${launchPipelines.length}`}
             caption="complete across all clients"
             icon={<WorkflowIcon />}
+            gameTone="purple"
           />
           <StatTile
             label="Blocked stages"
@@ -124,6 +126,7 @@ export default async function DashboardPage() {
             caption={blockedCount ? "need a person to unblock" : "nothing blocked"}
             icon={<CircleAlertIcon />}
             tone={blockedCount ? "alert" : "calm"}
+            gameTone={blockedCount ? "alert" : "success"}
             href="#needs-attention"
           />
           <StatTile
@@ -132,6 +135,7 @@ export default async function DashboardPage() {
             caption={attentionCount ? "tasks waiting on the team" : "all clear"}
             icon={<ClockIcon />}
             tone={attentionCount ? "warn" : "calm"}
+            gameTone={attentionCount ? "warn" : "success"}
             href="#needs-attention"
           />
         </section>
@@ -294,7 +298,7 @@ export default async function DashboardPage() {
         <SectionHeading
           title="Clients"
           action={
-            <Link href="/clients" className="text-sm font-semibold text-royal-600 hover:underline">
+            <Link href="/clients" className="game-action">
               View all
             </Link>
           }
@@ -308,7 +312,7 @@ export default async function DashboardPage() {
                 href={`/clients/${client.id}`}
                 className="group/client rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               >
-                <Card size="sm" className="h-full transition-all duration-200 group-hover/client:-translate-y-0.5 group-hover/client:shadow-card-hover">
+                <Card size="sm" className="game-card h-full transition-shadow duration-200 group-hover/client:shadow-card-hover">
                   <CardHeader>
                     <div className="flex min-w-0 items-center gap-3">
                       <ClientMark name={client.name} />
@@ -338,7 +342,7 @@ export default async function DashboardPage() {
                             {cp.pipelines?.name}
                           </span>
                           <div
-                            className="h-2 flex-1 overflow-hidden rounded-full bg-royal-50 ring-1 ring-royal-100"
+                            className="h-3 flex-1 overflow-hidden rounded-full bg-royal-50 ring-1 ring-royal-100"
                             role="progressbar"
                             aria-label={`${cp.pipelines?.name} stages complete`}
                             aria-valuemin={0}
@@ -457,6 +461,7 @@ function StatTile({
   caption,
   icon,
   tone = "calm",
+  gameTone,
   href,
 }: {
   label: string;
@@ -464,33 +469,17 @@ function StatTile({
   caption: string;
   icon: React.ReactNode;
   tone?: Tone;
+  gameTone?: "teal" | "purple" | "success" | "warn" | "alert";
   href?: string;
 }) {
   const body = (
-    <div className="surface relative flex h-full flex-col gap-1 overflow-hidden bg-[radial-gradient(160px_90px_at_100%_100%,rgba(42,92,184,0.08),transparent_70%)] px-4 pt-4 pb-3 transition-all duration-200 [a:hover>&]:-translate-y-0.5 [a:hover>&]:shadow-card-hover">
-      <span
-        aria-hidden="true"
-        className={cn(
-          "absolute inset-x-0 top-0 h-1",
-          tone === "alert" ? "bg-red-500" : tone === "warn" ? "bg-gradient-to-r from-orange-500 to-orange-300" : "bg-gradient-to-r from-royal-600 to-royal-500"
-        )}
-      />
-      <div className="flex items-center justify-between gap-2">
-        <span className="eyebrow">{label}</span>
-        <span
-          className={cn(
-            "grid size-7 shrink-0 place-items-center rounded-lg [&_svg]:size-3.5",
-            toneStyles[tone].chip
-          )}
-          aria-hidden="true"
-        >
-          {icon}
-        </span>
+    <div className="game-stat flex h-full flex-col gap-2" data-game-tone={gameTone ?? tone}>
+      <div className="flex min-w-0 items-start justify-between gap-1">
+        <span className="game-stat-label">{label}</span>
+        <span className="game-stat-icon [&_svg]:size-4" aria-hidden="true">{icon}</span>
       </div>
-      <p className={cn("text-2xl font-bold tabular-nums tracking-tight sm:text-3xl", toneStyles[tone].value)}>
-        {value}
-      </p>
-      <p className="text-xs text-muted-foreground">{caption}</p>
+      <p className="game-stat-value">{value}</p>
+      <p className="game-stat-caption">{caption}</p>
     </div>
   );
   return href ? (
@@ -513,7 +502,7 @@ function SectionHeading({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <h2 className="text-lg font-bold tracking-tight">{title}</h2>
+      <h2 className="game-section-title">{title}</h2>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
       {action && <div className="ml-auto">{action}</div>}
     </div>
@@ -522,7 +511,7 @@ function SectionHeading({
 
 function ClearChip({ children }: { children: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground ring-1 ring-border">
+    <span className="game-pill" data-game-tone="success">
       <CircleCheckIcon className="size-3.5 text-green-600" aria-hidden="true" />
       {children}
     </span>
