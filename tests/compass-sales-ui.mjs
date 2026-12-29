@@ -140,6 +140,48 @@ try {
   await page.goto(base+"/sales",{waitUntil:"networkidle"});
   await page.getByRole("heading",{name:"Compass Sales",exact:true}).waitFor();
   assert.ok(await page.getByRole("link",{name:"Sales",exact:true}).isVisible());
+  // Internal three-app switcher: real signed-in admin, local route clicks,
+  // mock external navigation so CI never sends data to the real Executive OS.
+  const switcher=page.getByRole("navigation",{name:"Compass workspaces"});
+  const executive=switcher.getByRole("link",{name:"Executive OS",exact:true});
+  const crmLink=switcher.getByRole("link",{name:"Compass CRM",exact:true});
+  const connect=switcher.getByRole("link",{name:"Compass Connect",exact:true});
+  assert.equal(await switcher.getByRole("link").count(),3);
+  assert.equal(await crmLink.getAttribute("aria-current"),"page");
+  assert.equal(await executive.getAttribute("href"),"https://executive.compassmarketing.ai/today");
+  assert.equal(await executive.getAttribute("referrerpolicy"),"no-referrer");
+  assert.equal(await executive.getAttribute("target"),null);
+  assert.equal(await connect.getAttribute("href"),"/connect-agency");
+  await connect.click();
+  await page.waitForURL(/\/connect-agency$/);
+  await page.getByRole("heading",{name:"Compass Marketing",exact:true}).waitFor();
+  assert.equal(await connect.getAttribute("aria-current"),"page");
+  assert.equal(await crmLink.getAttribute("aria-current"),null);
+  assert.equal(await switcher.locator('[aria-current="page"]').count(),1);
+  for(const size of [{width:1280,height:900},{width:390,height:844}]){
+    await page.setViewportSize(size);
+    assert.ok(await switcher.evaluate(n=>n.scrollWidth<=n.clientWidth),"switcher does not overflow");
+    assert.ok(await switcher.getByRole("link").evaluateAll(nodes=>nodes.every(n=>n.getBoundingClientRect().height>=44)),"touch targets at least 44px");
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"page does not overflow");
+    if(SHOTS) await switcher.screenshot({path:SHOTS+"/workspace-switcher-"+size.width+".png"});
+  }
+  await page.setViewportSize({width:1280,height:900});
+  await crmLink.click();
+  await page.waitForURL(url=>url.pathname==="/");
+  await page.getByRole("heading",{name:"Dashboard",exact:true}).waitFor();
+  assert.equal(await crmLink.getAttribute("aria-current"),"page");
+  let executiveRequests=0;
+  await ctx.route("https://executive.compassmarketing.ai/today",async route=>{
+    executiveRequests++;
+    assert.equal(route.request().headers().referer,undefined,"cross-origin switch never forwards a referrer");
+    assert.equal(route.request().headers().authorization,undefined,"no delegated token is forwarded");
+    await route.fulfill({status:200,contentType:"text/html",body:"<h1>Synthetic destination</h1>"});
+  });
+  await executive.click();
+  await page.waitForURL("https://executive.compassmarketing.ai/today");
+  assert.equal(executiveRequests,1);
+  await page.goto(base+"/sales",{waitUntil:"networkidle"});
+  await page.getByRole("heading",{name:"Compass Sales",exact:true}).waitFor();
   // Compass Command shares the existing admin-only app navigation, and keeps
   // the living Google Doc as its canonical complete job-description source.
   const rosterUrl="https://docs.google.com/document/d/1wBy8AKYmcQKT6rsTFAABq3N96wFBWoWyFnRXkFJSUKE/edit";
@@ -174,6 +216,10 @@ try {
     await anonymous.goto(base+"/command",{waitUntil:"networkidle"});
     assert.ok(!new URL(anonymous.url()).pathname.startsWith("/command"),"anonymous cannot access Command");
     assert.equal(await anonymous.locator("[data-specialist]").count(),0);
+    assert.equal(await anonymous.getByRole("navigation",{name:"Compass workspaces"}).count(),0);
+    await anonymous.goto(base+"/connect-agency",{waitUntil:"networkidle"});
+    assert.ok(!new URL(anonymous.url()).pathname.startsWith("/connect-agency"));
+    assert.equal(await anonymous.getByRole("navigation",{name:"Compass workspaces"}).count(),0);
     assert.equal(await anonymous.getByRole("link",{name:"Command",exact:true}).count(),0);
   } finally { await noSession.close(); }
   await page.getByRole("link",{name:"Sales",exact:true}).click();
@@ -202,7 +248,7 @@ try {
   await page.setViewportSize({width:1280,height:900});
   assert.equal(sql("select stage || ':' || revision from compass_sales_prospects where id='"+id+"'"),"discovered:1","viewing pipeline does not mutate record");
   await page.goto(base+"/sales",{waitUntil:"networkidle"});
-  await page.getByRole("link",{name:"Compass Connect",exact:true}).click();
+  await page.locator("main").getByRole("link",{name:"Compass Connect",exact:true}).click();
   await page.waitForURL(/\/connect-agency$/);
   await page.getByRole("heading",{name:"Compass Marketing",exact:true}).waitFor();
   const original=page.getByRole("region",{name:"Agency next actions"}).getByRole("link",{name:/Example Valley HVAC/});
@@ -312,6 +358,7 @@ try {
     assert.equal(await op.getByRole("link",{name:"Command",exact:true}).count(),0);
     await op.goto(base+"/connect-agency",{waitUntil:"networkidle"});
     assert.ok(!new URL(op.url()).pathname.startsWith("/connect-agency"),"non-admin is denied agency Connect");
+    assert.equal(await op.getByRole("navigation",{name:"Compass workspaces"}).count(),0,"non-admin has no agency workspace switcher");
     assert.equal(await op.getByText("Example Valley HVAC",{exact:true}).count(),0);
     await op.goto(base+"/sales/"+id,{waitUntil:"networkidle"});
     assert.ok(!new URL(op.url()).pathname.startsWith("/sales"));
