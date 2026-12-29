@@ -6,19 +6,19 @@ import { saveConnectFollowup } from "@/app/inquiry-actions";
 import { centralDay, dueLabel, leadHistory, reminders } from "@/lib/connect-followups";
 import type { InquiryRow, NoteRow, EventRow } from "@/lib/inquiries-data";
 import { useChannelHistory } from "./channel-history";
-import { formatWhen } from "@/lib/inquiries";
+import {businessZoneLabel,CONNECT_LEGACY_TIMEZONE,formatConnectWhen} from "@/lib/connect-business-time";
 
 const card = "rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5";
 const input = "mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm";
 const linkStyle = "min-h-11 text-sm font-semibold text-blue-800 hover:underline";
 
-export function useToday(now: number) {
-  const [today,setToday] = useState(() => centralDay(now));
+export function useToday(now: number,timeZone=CONNECT_LEGACY_TIMEZONE) {
+  const [clock,setClock]=useState(now);
   useEffect(() => {
-    const timer = setInterval(() => setToday(centralDay(Date.now())),60000);
+    const timer = setInterval(() => setClock(Date.now()),60000);
     return () => clearInterval(timer);
   },[]);
-  return today;
+  return centralDay(clock,timeZone);
 }
 
 export function FollowupQueue({rows,today,onOpen,leadLink,upcoming=false}:{
@@ -56,11 +56,11 @@ export function FollowupQueue({rows,today,onOpen,leadLink,upcoming=false}:{
   </section>;
 }
 
-export function FollowupEditor({readOnly=false,lead,now}:{readOnly?:boolean;lead:InquiryRow;now:number}) {
+export function FollowupEditor({readOnly=false,lead,now,timeZone=CONNECT_LEGACY_TIMEZONE}:{readOnly?:boolean;lead:InquiryRow;now:number;timeZone?:string}) {
   const f = lead.connect_followup;
   const active = f && f.action !== "completed";
   const closed = lead.status === "closed";
-  const today = useToday(now);
+  const today = useToday(now,timeZone);
   const [state,action,pending] = useActionState(
     saveConnectFollowup.bind(null,lead.id,f?.revision ?? 0), null);
   return <section className={card+" my-4 bg-slate-50"} aria-label="Lead follow-up">
@@ -73,7 +73,7 @@ export function FollowupEditor({readOnly=false,lead,now}:{readOnly?:boolean;lead
         <label className="block text-xs font-medium">Next step
           <input className={input} name="task" required maxLength={160} placeholder="Call about the estimate" defaultValue={active ? f.task : ""} />
         </label>
-        <label className="block min-w-0 text-xs font-medium">Due date (Central)
+        <label className="block min-w-0 text-xs font-medium">Due date ({businessZoneLabel(timeZone)})
           <input className={input} type="date" min="2000-01-01" max="2100-12-31" required name="due" defaultValue={active ? f.due : today} />
         </label>
       </>}
@@ -90,7 +90,7 @@ export function FollowupEditor({readOnly=false,lead,now}:{readOnly?:boolean;lead
   </section>;
 }
 
-export function LeadHistory({lead,notes,events}: {readOnly?:boolean;lead:InquiryRow;notes:NoteRow[];events:EventRow[]}) {
+export function LeadHistory({lead,notes,events,timeZone=CONNECT_LEGACY_TIMEZONE}: {readOnly?:boolean;lead:InquiryRow;notes:NoteRow[];events:EventRow[];timeZone?:string}) {
   const channels = useChannelHistory();
   const items = leadHistory({...lead,connect_activity:[
     ...(lead.connect_activity ?? []), ...(channels.calls ?? []), ...(channels.mail ?? []), ...(channels.texts ?? []),
@@ -103,7 +103,7 @@ export function LeadHistory({lead,notes,events}: {readOnly?:boolean;lead:Inquiry
         <span aria-hidden className="absolute top-1.5 -left-1 size-2 rounded-full bg-blue-600" />
         <p className="font-medium">{item.label}</p>
         <p className="whitespace-pre-wrap break-words text-slate-600">{item.detail}</p>
-        <time className="text-xs text-slate-500" dateTime={item.at}>{formatWhen(item.at)}</time>
+        <time className="text-xs text-slate-500" dateTime={item.at}>{formatConnectWhen(item.at,timeZone)}</time>
       </li>)}
     </ol>
   </section>;

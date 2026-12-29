@@ -15,6 +15,8 @@
 //     and reopen, a note under their own name; on a phone-sized screen.
 //   - Portal contact of client B: client A's inquiry is a 404.
 import assert from "node:assert/strict";
+import {verifyCanonicalContactImport} from "./connect-contact-import-ui.mjs";
+import { verifyConnectTemplatePreview } from "./connect-template-preview-check.mjs";
 import http from "node:http";
 import { createHmac } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
@@ -32,7 +34,9 @@ assert.ok(PGRST_URL && JWT_SECRET && PSQL_ADMIN, "run through scripts/test-tasks
 const TEAM = { id: "00000000-0000-4000-a000-000000000001", email: "sandbox-team@compassmarketing.ai" };
 const PORTAL_A = { id: "00000000-0000-4000-a000-000000000011", email: "portal-a@example.test" };
 const PORTAL_B = { id: "00000000-0000-4000-a000-000000000012", email: "portal-b@example.test" };
-const users = new Map([TEAM, PORTAL_A, PORTAL_B].map((u) => [u.id, u]));
+const STAFF_MANAGER={id:"00000000-0000-4000-a003-000000000001",email:"browser-manager@example.test"};
+const STAFF_REP={id:"00000000-0000-4000-a003-000000000002",email:"browser-rep@example.test"};
+const users = new Map([TEAM, PORTAL_A, PORTAL_B, STAFF_MANAGER, STAFF_REP].map((u) => [u.id, u]));
 const CLIENT_A = "00000000-0000-4000-b000-00000000000a";
 const CLIENT_B = "00000000-0000-4000-b000-00000000000b";
 const TOKEN_A = "cit_SANDBOX-TOKEN-A-NOT-REAL";
@@ -182,7 +186,7 @@ ok("Intake: saved once per submission id under the source's client; separate inq
 const port = Number(process.env.CRM_LITE_UI_PORT ?? 3433);
 const base = `http://127.0.0.1:${port}`;
 const app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], {
-  env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: gatewayUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey, NEXT_TELEMETRY_DISABLED: "1" },
+  env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: gatewayUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey, NEXT_TELEMETRY_DISABLED: "1", COMPASS_CONNECT_REHEARSAL: "1" },
   stdio: ["ignore", "pipe", "pipe"],
 });
 let logs = "";
@@ -212,6 +216,8 @@ try {
   const team = await (await contextFor(browser, TEAM)).newPage();
   const errors = [];
   team.on("pageerror", (e) => errors.push(e.message));
+  await verifyConnectTemplatePreview(team,base,shot);
+  ok("Flagship seven-tab preview: lead accountability, reassignment clock, manager scorecard, Trek briefing, guided import and clean mobile baseline");
   const root = `${base}/clients/${CLIENT_A}/inquiries`;
 
   await team.goto(root, { waitUntil: "networkidle" });
@@ -668,6 +674,247 @@ try {
   await portal.getByRole("heading",{name:"Archive contact 205",exact:true}).waitFor();
   assert.equal(await activity.getByText("Follow-up completed",{exact:true}).count(),0);
   ok("Connect opens a matching record older than the latest 200 without leaking another lead's history");
+
+  // New product-backed rehearsal: existing BHG-style acceptance above ran
+  // unchanged. These new writes only hit the isolated synthetic database.
+  const rehearsalBase = `http://localhost:${port}/connect-workspace`;
+  await team.goto(`${rehearsalBase}/${CLIENT_A}`, {waitUntil:"networkidle"});
+  await team.getByRole("heading",{name:"Prepare workspace"}).waitFor();
+  await team.getByLabel("Business time zone").selectOption("America/Chicago");
+  await team.getByRole("button",{name:"Prepare workspace"}).click();
+  await team.getByRole("heading",{name:"Add a lead"}).waitFor();
+  await team.getByLabel("Contact name").fill("Synthetic persisted lead");
+  await team.getByLabel("Email",{exact:true}).fill("persisted@example.test");
+  await team.getByLabel("Phone (international format)").fill("+12025550125");
+  await team.getByLabel("Service",{exact:true}).fill("Synthetic repair");
+  await team.getByLabel("Inquiry message").fill("Synthetic test request.");
+  await team.getByRole("button",{name:"Save manual lead"}).click();
+  await team.getByRole("status").filter({hasText:"Lead saved: Synthetic persisted lead"}).waitFor();
+  await team.reload({waitUntil:"networkidle"});
+  const savedManual=team.getByRole("region",{name:"Saved manual leads"});
+  await savedManual.getByText("Synthetic persisted lead",{exact:true}).waitFor();
+  const manualId=sql(`select id from inquiries where client_id='${CLIENT_A}' and name='Synthetic persisted lead'`);
+  assert.match(manualId,/^[a-f0-9-]{36}$/);
+  assert.equal(sql(`select count(*) from notification_jobs where inquiry_id='${manualId}'`),"0");
+  assert.equal(sql(`select s.kind from inquiries i join inquiry_sources s on s.id=i.source_id where i.id='${manualId}'`),"manual");
+  await savedManual.getByRole("link",{name:"Open lead"}).click();
+  await team.locator("[data-inquiry-message]").waitFor();
+  assert.equal(await team.locator("[data-inquiry-message]").innerText(),"Synthetic test request.");
+  assert.match(await team.locator("[data-inquiry-history]").innerText(),/Inquiry recorded manually/);
+  await other.goto(`${rehearsalBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  assert.equal(await other.getByRole("button",{name:"Save manual lead"}).count(),0,"a portal user cannot access the admin form");
+  const otherLead=await other.goto(`${base}/portal/inquiries/${manualId}`,{waitUntil:"networkidle"});
+  assert.equal(otherLead.status(),404);
+  await portal.setViewportSize({width:390,height:844});
+  await portal.goto(`http://localhost:${port}/portal/inquiries?lead=${manualId}`,{waitUntil:"networkidle"});
+  await portal.getByRole("heading",{name:"Synthetic persisted lead",exact:true}).waitFor();
+  await follow.getByLabel("Next step").fill("Call synthetic contact");
+  await follow.getByLabel("Due date (Central)").fill("2090-01-05");
+  await follow.getByRole("button",{name:"Schedule follow-up"}).click();
+  await follow.getByRole("button",{name:"Reschedule"}).waitFor();
+  await portal.reload({waitUntil:"networkidle"});
+  assert.equal(await follow.getByLabel("Next step").inputValue(),"Call synthetic contact");
+  await stage.selectOption("won");
+  await sales.getByLabel("Agreed amount ($)").fill("28500");
+  await saveSale("Won");
+  await portal.reload({waitUntil:"networkidle"});
+  assert.equal(await stage.inputValue(),"won");
+  assert.equal(await sales.getByLabel("Agreed amount ($)").inputValue(),"28500.00");
+  assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await pilotNav.getByText("Dashboard").click();
+  await totalBooked.waitFor();
+  assert.equal(await totalBooked.innerText(),"$28,500.00");
+  assert.equal(sql(`select count(*) from notification_jobs where inquiry_id='${manualId}'`),"0");
+  ok("Persistent prototype: admin creates lead, reload proves DB save; scoped portal reopens, saves followup and won $28,500 on mobile; other client denied and no alerts");
+
+  // A historical UTC month boundary (same semantics as Jan 1 07:00 UTC).
+  // Both fixtures intentionally have the same timestamp; actual calendar month
+  // differs by business zone, never by browser or user locale.
+  sql(`update inquiries set received_at='2026-12-01T07:00:00Z',submitted_at='2026-12-01T07:00:00Z' where id='${manualId}';
+       update portal_users set access_scope='leads_only' where auth_user_id='${PORTAL_B.id}';
+       update crm_lite_settings set workspace_enabled=true where client_id='${CLIENT_B}';
+       insert into connect_pilot_access(portal_user_id,client_id) select id,client_id from portal_users where auth_user_id='${PORTAL_B.id}'`);
+  await team.goto(`${rehearsalBase}/${CLIENT_B}`,{waitUntil:"networkidle"});
+  await team.getByLabel("Business time zone").selectOption("America/Los_Angeles");
+  await team.getByRole("button",{name:"Prepare workspace"}).click();
+  await team.getByRole("heading",{name:"Add a lead"}).waitFor();
+  await team.getByLabel("Contact name").fill("Synthetic Pacific lead");
+  await team.getByLabel("Email",{exact:true}).fill("persisted@example.test");
+  await team.getByLabel("Phone (international format)").fill("+12025550125");
+  await team.getByLabel("Service",{exact:true}).fill("Synthetic repair");
+  await team.getByLabel("Inquiry message").fill("Synthetic Pacific request.");
+  await team.getByRole("button",{name:"Save manual lead"}).click();
+  await team.getByRole("status").filter({hasText:"Lead saved: Synthetic Pacific lead"}).waitFor();
+  const pacificId=sql(`select id from inquiries where client_id='${CLIENT_B}' and name='Synthetic Pacific lead'`);
+  assert.match(pacificId,/^[a-f0-9-]{36}$/);
+  sql(`update inquiries set received_at='2026-12-01T07:00:00Z',submitted_at='2026-12-01T07:00:00Z' where id='${pacificId}'`);
+  assert.equal(sql(`select count(distinct contact_id) from inquiries where id in ('${manualId}','${pacificId}')`),"2");
+  // Central dashboard selects December and includes A's boundary lead.
+  await portal.goto(`${base}/portal/inquiries`,{waitUntil:"networkidle"});
+  await pilotNav.getByText("Dashboard").click();
+  await portal.getByLabel("Performance month").selectOption("2026-12");
+  await performance.getByRole("button",{name:/Inquiries/}).first().click();
+  await portal.getByLabel("Search leads").fill("Synthetic persisted lead");
+  const centralLink=portal.getByRole("link",{name:/^Synthetic persisted lead/});
+  await centralLink.waitFor();
+  assert.match(await centralLink.locator("..").innerText(),/Dec 1/);
+  // Pacific local reception is Nov 30, not Dec 1.
+  await other.goto(`http://localhost:${port}/portal/inquiries`,{waitUntil:"networkidle"});
+  const pacificNav=other.getByRole("navigation",{name:"Compass Connect"});
+  const pacificPerformance=other.getByRole("region",{name:"Monthly performance"});
+  await pacificPerformance.waitFor();
+  await other.getByLabel("Performance month").selectOption("2026-11");
+  await pacificPerformance.getByRole("button",{name:/Inquiries/}).first().click();
+  await other.getByLabel("Search leads").fill("Synthetic Pacific lead");
+  const pacificLink=other.getByRole("link",{name:/^Synthetic Pacific lead/});
+  await pacificLink.waitFor();
+  assert.match(await pacificLink.locator("..").innerText(),/Nov 30/);
+  await pacificLink.click();
+  await other.getByRole("heading",{name:"Synthetic Pacific lead",exact:true}).waitFor();
+  const pacificFollow=other.getByRole("region",{name:"Lead follow-up"});
+  await pacificFollow.getByLabel("Next step").fill("Pacific next action");
+  await pacificFollow.getByLabel("Due date (Pacific)").fill("2026-11-30");
+  await pacificFollow.getByRole("button",{name:"Schedule follow-up"}).click();
+  await pacificFollow.getByRole("button",{name:"Reschedule"}).waitFor();
+  const pacificSale=other.getByRole("region",{name:"Lead sales"});
+  await pacificSale.getByLabel("Sales stage").selectOption("won");
+  await pacificSale.getByLabel("Agreed amount ($)").fill("2200");
+  assert.equal(await pacificSale.getByLabel("Outcome date (Pacific)").getAttribute("min"),"2026-11-30");
+  await pacificSale.getByLabel("Outcome date (Pacific)").fill("2026-11-30");
+  await pacificSale.getByRole("button",{name:"Save sales"}).click();
+  await other.getByText("Sales · Won",{exact:true}).first().waitFor();
+  await other.reload({waitUntil:"networkidle"});
+  assert.equal(await pacificSale.getByLabel("Sales stage").inputValue(),"won");
+  assert.equal(sql(`select outcome_on from connect_sales where inquiry_id='${pacificId}' order by revision desc limit 1`),"2026-11-30");
+  await pacificNav.getByText("Dashboard").click();
+  await other.getByLabel("Performance month").selectOption("2026-11");
+  await pacificPerformance.getByText("$2,200.00",{exact:true}).first().waitFor();
+  assert.equal(await other.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  ok("Configured Central and Pacific business months, lead dates, follow-ups and won-date reporting agree on the actual signed-in browser; legacy pilot still defaults Central");
+
+  // Actual signed-in staff browser. Neither staff identity has an old portal
+  // membership or pilot grant, so assigned-only summaries are the sole path.
+  const managerMember="00000000-0000-4000-c003-000000000001",repMember="00000000-0000-4000-c003-000000000002";
+  sql(`insert into auth.users(id,email,email_confirmed_at) values
+    ('${STAFF_MANAGER.id}','${STAFF_MANAGER.email}',now()),('${STAFF_REP.id}','${STAFF_REP.email}',now());
+    insert into connect_baseline_private.staff_members(id,client_id,auth_user_id,display_name,role,active) values
+    ('${managerMember}','${CLIENT_A}','${STAFF_MANAGER.id}','Synthetic Manager','manager',true),
+    ('${repMember}','${CLIENT_A}','${STAFF_REP.id}','Synthetic Rep','rep',true)`);
+  const staffBase=`http://localhost:${port}/connect-staff`;
+  const managerPage=await (await contextFor(browser,STAFF_MANAGER)).newPage();
+  const repPage=await (await contextFor(browser,STAFF_REP,{width:390,height:844})).newPage();
+  await managerPage.goto(`${staffBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  await managerPage.getByRole("region",{name:"Team lead queue"}).waitFor();
+  const staffRow=managerPage.getByRole("listitem").filter({has:managerPage.getByRole("heading",{name:"Synthetic persisted lead",exact:true})});
+  await staffRow.waitFor();
+  await repPage.goto(`${staffBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  await repPage.getByRole("region",{name:"My lead queue"}).getByText("No assigned leads yet.").waitFor();
+  await staffRow.getByLabel("Assign owner").selectOption(repMember);
+  await staffRow.getByRole("button",{name:"Save assignment"}).click();
+  await managerPage.getByRole("status").filter({hasText:"Assignment saved"}).waitFor();
+  await managerPage.reload({waitUntil:"networkidle"});
+  assert.equal(await staffRow.getByLabel("Assign owner").inputValue(),repMember);
+  await repPage.reload({waitUntil:"networkidle"});
+  await repPage.getByRole("heading",{name:"Synthetic persisted lead",exact:true}).waitFor();
+  assert.equal(await repPage.getByRole("region",{name:"My lead queue"}).getByRole("listitem").count(),1);
+  assert.equal(await repPage.getByRole("button",{name:"Save assignment"}).count(),0);
+  assert.equal(await repPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.equal(sql(`select count(*) from portal_users where auth_user_id in ('${STAFF_MANAGER.id}','${STAFF_REP.id}')`),"0");
+  // The staff-only detail and canonical write actions use current assignment
+  // revision, a distinct staff FK, and exact idempotency key. No portal grant.
+  const staffErrors=[];
+  repPage.on("pageerror",e=>staffErrors.push(e.message));
+  const deniedDetail=await repPage.goto(`${staffBase}/${CLIENT_B}/${pacificId}`,{waitUntil:"networkidle"});
+  assert.equal(deniedDetail.status(),404,"assigned rep cannot open another tenant even with a genuine lead ID");
+  await repPage.goto(`${staffBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  await repPage.getByRole("link",{name:"Open lead details"}).click();
+  const detail=repPage.getByRole("region",{name:"Lead details"});
+  await detail.getByText("Synthetic test request.",{exact:true}).waitFor();
+  await detail.getByText("persisted@example.test",{exact:true}).waitFor();
+  const staffNotes=repPage.getByRole("region",{name:"Lead notes"});
+  await staffNotes.getByLabel("New note").fill("Actual staff browser note");
+  await staffNotes.getByRole("button",{name:"Save note"}).click();
+  await repPage.getByRole("status").filter({hasText:"Note saved"}).waitFor();
+  await repPage.reload({waitUntil:"networkidle"});
+  await staffNotes.getByText("Actual staff browser note",{exact:true}).waitFor();
+  assert.equal(sql(`select count(*) from inquiry_notes where inquiry_id='${manualId}' and author_staff_member_id='${repMember}'`),"1");
+  assert.equal(sql(`select count(*) from inquiry_events where inquiry_id='${manualId}' and actor_staff_member_id='${repMember}' and kind='note_added'`),"1");
+
+  // Existing portal-created follow-up is canonical, so staff can complete it.
+  const staffFollow=repPage.getByRole("region",{name:"Lead follow-up"});
+  await staffFollow.getByRole("button",{name:"Complete follow-up"}).click();
+  await repPage.getByRole("status").filter({hasText:"Follow-up saved"}).waitFor();
+  const staffSales=repPage.getByRole("region",{name:"Lead sales"});
+  await staffSales.getByText("Manager review required to correct a previously closed sale.",{exact:true}).waitFor();
+  assert.equal(await staffSales.getByRole("button",{name:"Save sales"}).count(),0);
+  await staffRow.getByRole("link",{name:"Open lead details"}).click();
+  const managerSales=managerPage.getByRole("region",{name:"Lead sales"});
+  await managerSales.getByLabel("Sales stage").selectOption("estimate");
+  await managerSales.getByLabel("Estimate ($)",{exact:true}).fill("5500");
+  await managerSales.getByRole("button",{name:"Save sales"}).click();
+  await managerPage.getByRole("status").filter({hasText:"Sales saved"}).waitFor();
+  await repPage.reload({waitUntil:"networkidle"});
+  await staffSales.getByText("Current stage: estimate",{exact:true}).waitFor();
+  await staffFollow.getByLabel("Next step").fill("Call after proposal");
+  await staffFollow.getByLabel("Due date (Central)").fill("2090-01-05");
+  await staffFollow.getByRole("button",{name:"Schedule follow-up"}).click();
+  // A prior completion can leave the same saved banner visible. Wait for
+  // the new authoritative revision before reloading, without retrying the write.
+  await staffFollow.getByRole("button",{name:"Reschedule follow-up"}).waitFor();
+  await staffFollow.getByText("Latest: scheduled · Call after proposal · 2090-01-05",{exact:true}).waitFor();
+  assert.equal(sql(`select count(*) from connect_followups where inquiry_id='${manualId}' and staff_actor_id='${repMember}'`),"2");
+  await repPage.reload({waitUntil:"networkidle"});
+  await staffFollow.getByRole("button",{name:"Reschedule follow-up"}).waitFor();
+  assert.equal(await staffFollow.getByLabel("Next step").inputValue(),"Call after proposal");
+  await staffSales.getByLabel("Sales stage").selectOption("won");
+  await staffSales.getByLabel("Agreed amount ($, won only)").fill("5500");
+  await staffSales.getByRole("button",{name:"Save sales"}).click();
+  await repPage.getByRole("status").filter({hasText:"Sales saved"}).waitFor();
+  await repPage.reload({waitUntil:"networkidle"});
+  await staffSales.getByText("Current stage: won · Booked $5500.00",{exact:true}).waitFor();
+  await staffSales.getByText("Manager review required to correct a previously closed sale.",{exact:true}).waitFor();
+  assert.equal(await staffSales.getByRole("button",{name:"Save sales"}).count(),0);
+  assert.equal(sql(`select status from inquiries where id='${manualId}'`),"closed");
+  assert.equal(sql(`select agreed_cents from connect_sales where inquiry_id='${manualId}' order by revision desc limit 1`),"550000");
+  assert.equal(sql(`select count(*) from connect_sales where inquiry_id='${manualId}' and staff_actor_id='${repMember}'`),"1");
+  assert.equal(sql(`select count(*) from connect_sales where inquiry_id='${manualId}' and staff_actor_id='${managerMember}'`),"1");
+  assert.equal(sql(`select count(*) from connect_followups where inquiry_id='${manualId}' and staff_actor_id='${repMember}'`),"2");
+  assert.equal(sql(`select count(*) from inquiry_events where inquiry_id='${manualId}' and actor_staff_member_id='${repMember}' and kind='status_changed'`),"1");
+  assert.equal(sql(`select count(*) from inquiry_events where inquiry_id='${manualId}' and actor_staff_member_id='${managerMember}' and kind='status_changed'`),"1");
+  assert.equal(sql(`select count(*) from notification_jobs where inquiry_id='${manualId}'`),"0");
+  assert.equal(await repPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.deepEqual(staffErrors,[]);
+  ok("Assigned staff detail UI: actual signed-in rep reads one lead, appends note, completes and schedules shared follow-up, manager explicitly corrects prior close, rep records sale then cannot reopen, reloads persisted receipt on mobile; foreign tenant denied, no alerts");
+  // Existing BHG-style portal reads the same canonical records, not a
+  // second staff-only history. The portal's owner remains authorized.
+  await portal.goto(`http://localhost:${port}/portal/inquiries?lead=${manualId}`,{waitUntil:"networkidle"});
+  await portal.getByRole("heading",{name:"Synthetic persisted lead",exact:true}).waitFor();
+  // The note appears both in the notes drawer and the activity feed.
+  await portal.getByRole("region",{name:"Lead activity"}).getByText("Actual staff browser note",{exact:true}).waitFor();
+  await sales.waitFor();
+  assert.equal(await stage.inputValue(),"won");
+  assert.equal(await sales.getByLabel("Agreed amount ($)").inputValue(),"5500.00");
+  await pilotNav.getByText("Dashboard").click();
+  await totalBooked.waitFor();
+  assert.equal(await totalBooked.innerText(),"$5,500.00","latest canonical win replaces the prior $28,500; historical revisions never double count");
+  const foreignPortalStaff=await other.goto(`http://localhost:${port}/portal/inquiries?lead=${manualId}`,{waitUntil:"networkidle"});
+  assert.equal(foreignPortalStaff.status(),404,"legacy portal B cannot see A's updated staff note or latest sale");
+  assert.equal(await other.getByText("Actual staff browser note",{exact:true}).count(),0);
+  ok("Existing portal A reads the same staff note and current $5,500 win, dashboard counts only current outcome, portal B receives 404");
+  await managerPage.goto(`${staffBase}/${CLIENT_B}`,{waitUntil:"networkidle"});
+  assert.equal(await managerPage.getByRole("region",{name:"Team lead queue"}).count(),0);
+  await managerPage.goto(`${staffBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  await staffRow.getByLabel("Assign owner").selectOption("");
+  await staffRow.getByRole("button",{name:"Save assignment"}).click();
+  await managerPage.getByRole("status").filter({hasText:"Assignment saved"}).waitFor();
+  const revokedDetail=await repPage.reload({waitUntil:"networkidle"});
+  assert.equal(revokedDetail.status(),404,"unassignment revokes already-open detail on reload");
+  await repPage.goto(`${staffBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  await repPage.getByText("No assigned leads yet.").waitFor();
+  assert.equal(sql(`select count(*) from connect_baseline_private.lead_assignments where inquiry_id='${manualId}'`),"2");
+  ok("Sales team UI: actual separate manager and representative sign-ins, assignment/reload, assigned-only mobile read, denied other account, unassign and no broad portal grants");
+  await verifyCanonicalContactImport({team,other,managerPage,port,clientA:CLIENT_A,clientB:CLIENT_B,sql});
+  ok("Canonical contact import: authenticated admin preview, dedup, conflict/invalid review, explicit apply, persisted contact and isolation, no consent/inquiry/alert");
   assert.equal(twilio.sent.length, 0, "no text was sent");
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);

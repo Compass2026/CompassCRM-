@@ -44,6 +44,7 @@ import { useToday } from "./followups";
 import { ConnectMarketing } from "./marketing";
 import { SalesPipeline } from "./sales-pipeline";
 import { pipelineModel } from "@/lib/connect-pipeline";
+import { CONNECT_LEGACY_TIMEZONE } from "@/lib/connect-business-time";
 
 import { LeadPipeline } from "./pipeline";
 
@@ -52,6 +53,7 @@ type Props = {
   businessName: string;
   rows: InquiryRow[];
   now: number;
+  timeZone?: string;
   total: number | null;
   selected: InquiryRow | null;
   notes: NoteRow[];
@@ -79,6 +81,7 @@ export function ClientWorkspace({
   businessName,
   rows,
   now,
+  timeZone=CONNECT_LEGACY_TIMEZONE,
   total,
   selected: current,
   notes,
@@ -94,7 +97,7 @@ export function ClientWorkspace({
   const router = useRouter();
   const tool = useSearchParams().get("tool");
   const [dialFor,setDialFor] = useState("");
-  const today = useToday(now);
+  const today = useToday(now,timeZone);
   // Only refresh server-authorized data. Never infer a successful contact from a click.
   useEffect(()=>{
     if(!connect || preview) return;
@@ -115,7 +118,7 @@ export function ClientWorkspace({
       window.removeEventListener("compass-call-ended",check);
     };
   },[connect,preview,router]);
-  const pipeline = useMemo(()=>pipelineModel(connect ? rows : [], today),[connect,rows,today]);
+  const pipeline = useMemo(()=>pipelineModel(connect ? rows : [], today,timeZone),[connect,rows,today,timeZone]);
   const jobs = pipeline.jobs;
   const [attention,setAttention]=useState(false);
   const [pipelineList,setPipelineList]=useState(false);
@@ -124,7 +127,7 @@ export function ClientWorkspace({
     setPipelineList(urgent);
     setView("pipeline");
   }
-  const [period, setPeriod] = useState(() => monthKey(now));
+  const [period, setPeriod] = useState(() => monthKey(now,timeZone));
   const [intake, setIntake] = useState("");
   const [filterMonth, setFilterMonth] = useState("");
   const [pageNumber, setPageNumber] = useState(1);
@@ -161,7 +164,7 @@ export function ClientWorkspace({
     setView("leads");
   }
   const candidates = useMemo(()=>filterWorkspace(
-    filterMonth ? monthRows(jobs,filterMonth,now) : rows, query, connect ? "" : status, website
+    filterMonth ? monthRows(jobs,filterMonth,now,timeZone) : rows, query, connect ? "" : status, website
   ).filter(row=>!intake || route(row)===intake).filter(row=>!recentOnly ||
     (Date.parse(row.received_at)>=now-7*86400000 && Date.parse(row.received_at)<=now)),
     [rows,jobs,query,status,website,recentOnly,now,filterMonth,connect,intake]);
@@ -282,7 +285,7 @@ export function ClientWorkspace({
                 <h1 className="mt-2 text-2xl font-semibold capitalize tracking-tight sm:text-3xl">{view}</h1>
               </div>
               {view==="dashboard" && <p className="text-sm text-slate-600">
-                {new Date(now).toLocaleDateString("en-US",{dateStyle:"full",timeZone:"America/Chicago"})}
+                {new Date(now).toLocaleDateString("en-US",{dateStyle:"full",timeZone})}
               </p>}
             </header>
           ) : <header className="mb-7 flex flex-wrap items-start justify-between gap-4">
@@ -351,13 +354,13 @@ export function ClientWorkspace({
           )}
 
           {connect && view === "dashboard" && !error && (
-            <ConnectDashboard rows={rows} now={now} total={total ?? rows.length} leadLink={leadLink}
+            <ConnectDashboard rows={rows} now={now} timeZone={timeZone} total={total ?? rows.length} leadLink={leadLink}
               browse={browse} month={period} setMonth={setPeriod} onOpen={() => browse("")}
               pipeline={pipeline} openPipeline={showPipeline} />
           )}
-          {connect && view === "marketing" && <ConnectMarketing articles={articles} marketing={marketing} rows={rows} jobs={jobs} now={now} />}
+          {connect && view === "marketing" && <ConnectMarketing articles={articles} marketing={marketing} rows={rows} jobs={jobs} now={now} timeZone={timeZone} />}
           {connect && view === "pipeline" && !error && <SalesPipeline
-            model={pipeline} leadLink={leadLink} browse={browse} preview={preview} now={now} today={today}
+            model={pipeline} leadLink={leadLink} browse={browse} preview={preview} now={now} today={today} timeZone={timeZone}
             attention={attention} list={pipelineList} setList={setPipelineList} toggle={()=>showPipeline(!attention)}/>}
           {!connect && (view === "dashboard" || view === "pipeline") && (
             <LeadPipeline
@@ -538,15 +541,15 @@ export function ClientWorkspace({
 
           {connect && view==="leads" && (selected ?
             <LeadRecord key={selected.id} lead={selected} rows={rows} visible={visible} basePath={basePath}
-              leadLink={leadLink} preview={preview} notes={notes} events={events} now={now} connected={mailConnected}
+              leadLink={leadLink} preview={preview} notes={notes} events={events} now={now} timeZone={timeZone} connected={mailConnected}
               stage={status} tool={tool} showPhone={()=>setDialFor(selected.id)} openPipeline={()=>navigate("pipeline")}
               onStep={index=>setPageNumber(Math.floor(index/PAGE_SIZE)+1)}/> :
-            <LeadList candidates={candidates} matches={matches} visible={visible} repeats={repeats} today={today}
+            <LeadList candidates={candidates} matches={matches} visible={visible} repeats={repeats} today={today} timeZone={timeZone}
               status={status} setStatus={value=>{resetList();setStatus(value);}}
               intake={intake} setIntake={value=>{resetList();setIntake(value);}}
               query={query} setQuery={value=>{setPageNumber(1);setQuery(value);}}
               website={website} websites={Object.keys(summary.websites)} setWebsite={value=>{resetList();setWebsite(value);}}
-              month={filterMonth?monthLabel(filterMonth):""} clearMonth={()=>{resetList();setFilterMonth("");}}
+              month={filterMonth?monthLabel(filterMonth,timeZone):""} clearMonth={()=>{resetList();setFilterMonth("");}}
               repeatOnly={repeatOnly} toggle={()=>{setPageNumber(1);setRepeatOnly(!repeatOnly);}}
               pageNumber={pageNumber} setPage={setPageNumber} reset={()=>browse("")} leadLink={leadLink}/>)}
           {!connect && view !== "pipeline" && <section

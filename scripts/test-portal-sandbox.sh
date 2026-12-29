@@ -379,3 +379,21 @@ psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/claim_registr
 # anon), evidence rules, BHG scope, registry integrity, audit, kept history,
 # approval hashes unchanged, client delete, down then up.
 psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/claim_verification.test.sql" -o /dev/null
+
+# Compass Connect isolated product rehearsal after existing regression suites.
+# These candidate scripts are intentionally not migrations and are applied
+# only after the disposable database's complete migration/test replay.
+psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-provisioning.sql" -o /dev/null
+psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-manual-intake.sql" -o /dev/null
+psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-manual-intake-service-guard.sql" -o /dev/null
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_baseline_rehearsal.test.sql"
+
+# Assigned-only staff/manager scope candidate; still disposable, no pilot grants.
+psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-product-staff-assignments.sql" -o /dev/null
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_sales_team_rehearsal.test.sql"
+psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-product-staff-operations.sql" -o /dev/null
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_staff_operations_rehearsal.test.sql"
+
+# Canonical contact import preview/apply is isolated, never a production migration.
+psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-product-contact-import.sql" -o /dev/null
+psql_as supabase_admin -d sandbox -f "$ROOT/supabase/tests/sandbox/connect_contact_import_rehearsal.test.sql"

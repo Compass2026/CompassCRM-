@@ -9,6 +9,7 @@ import { inquiryWebsite } from "@/lib/client-workspace";
 import { FollowupQueue, useToday } from "./followups";
 import type { InquiryRow } from "@/lib/inquiries-data";
 import { monthKey, monthLabel, monthRows } from "@/lib/compass-connect";
+import {CONNECT_LEGACY_TIMEZONE} from "@/lib/connect-business-time";
 
 export type ConnectTab = "dashboard" | "leads" | "pipeline" | "marketing";
 const tabs = ["dashboard", "leads", "pipeline", "marketing"] as const;
@@ -33,27 +34,27 @@ export function ConnectNav({ view, change, total }: {
   </header>;
 }
 
-export function ConnectDashboard({ rows, now, total, leadLink, browse, month, setMonth, onOpen, openPipeline, pipeline }: {
-  rows: InquiryRow[]; now: number; total: number; leadLink: (id: string) => string;
+export function ConnectDashboard({ rows, now, timeZone=CONNECT_LEGACY_TIMEZONE, total, leadLink, browse, month, setMonth, onOpen, openPipeline, pipeline }: {
+  rows: InquiryRow[]; now: number; timeZone?:string; total: number; leadLink: (id: string) => string;
   onOpen: () => void; openPipeline: (urgent:boolean) => void; pipeline:PipelineModel;
   browse: (status: string, month?: string, method?: string, host?: string) => void;
   month: string; setMonth: (key: string) => void;
 }) {
-  const today = useToday(now);
+  const today = useToday(now,timeZone);
   const followups = {rows:rows.filter(r=>r.connect_source?.kind!=="test"), today, leadLink, onOpen};
   const {jobs,attention:queue,priorities} = pipeline;
   const pending = jobs.filter(r => salesStage(r)==="new");
-  const current = monthKey(now);
-  const thisMonth = monthRows(pending,current,now).length;
-  const currentLabel = monthLabel(current).split(" ")[0];
-  const received = monthRows(rows, month, now);
+  const current = monthKey(now,timeZone);
+  const thisMonth = monthRows(pending,current,now,timeZone).length;
+  const currentLabel = monthLabel(current,timeZone).split(" ")[0];
+  const received = monthRows(rows, month, now,timeZone);
   const leads = received.filter(primaryLead);
   const intake = intakeSummary(leads,inquiryWebsite);
   const stats = salesSummary(jobs,leads,month);
   const closed = leads.filter(r=>salesStage(r)==="closed").length;
   const outcomes=rows.flatMap(r=>r.connect_sale?.outcome?[r.connect_sale.outcome.slice(0,7)]:[]);
   const months = Array.from(new Set([current, ...outcomes, ...rows.map(r => Date.parse(r.received_at))
-    .filter(t => t <= now).map(monthKey)])).sort().reverse();
+    .filter(t => t <= now).map(t => monthKey(t,timeZone))])).sort().reverse();
   const metrics = [
     {label:"Inquiries", count:leads.length, method:""},
     {label:"Website forms", count:intake.forms, method:"Website form"},
@@ -109,7 +110,7 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
           <h2 className="text-xl font-semibold tracking-tight">Monthly performance</h2>
           <select aria-label="Performance month" className="min-h-11 max-w-full rounded-lg border border-slate-200 bg-white px-2 text-sm"
             value={month} onChange={e => setMonth(e.target.value)}>
-            {months.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
+            {months.map(m => <option key={m} value={m}>{monthLabel(m,timeZone)}</option>)}
           </select>
         </div>
         <div className={"mt-4 grid divide-x divide-white/20 rounded-xl bg-[#102641] py-4 text-white "+(intake.other?"grid-cols-2 sm:grid-cols-4":"grid-cols-3")}>
@@ -134,16 +135,16 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
         </div>}
         <div className="mt-4 border-t border-slate-100 pt-4">
           <h3 className="font-semibold">Bookings</h3>
-          {!stats.booked.length ? <p className="mt-2 text-sm text-slate-600">No wins recorded for {monthLabel(month)} yet.</p> :
+          {!stats.booked.length ? <p className="mt-2 text-sm text-slate-600">No wins recorded for {monthLabel(month,timeZone)} yet.</p> :
             <>
               <p className="mt-1 break-words text-2xl font-semibold text-emerald-800">{usd(stats.revenue)}</p>
-              <p className="text-sm text-slate-600">{stats.booked.length} won in {monthLabel(month)}, including earlier inquiries.</p>
+              <p className="text-sm text-slate-600">{stats.booked.length} won in {monthLabel(month,timeZone)}, including earlier inquiries.</p>
               <details className="mt-2 text-sm"><summary className="cursor-pointer py-2 font-semibold text-blue-800">View booked work</summary>
                 {stats.booked.map(r=><Link key={r.id} href={leadLink(r.id)} onClick={onOpen} className="flex flex-wrap justify-between gap-2 py-2">
                   <span className="truncate">{r.name}</span><strong>{usd(r.connect_sale?.agreed??0)}</strong></Link>)}
               </details>
             </>}
-          {closed>0 && <p className="mt-1 text-sm text-slate-600">{closed} {closed===1?"inquiry":"inquiries"} from {monthLabel(month)} closed without a sales outcome.</p>}
+          {closed>0 && <p className="mt-1 text-sm text-slate-600">{closed} {closed===1?"inquiry":"inquiries"} from {monthLabel(month,timeZone)} closed without a sales outcome.</p>}
         </div>
         <div className="mt-auto flex flex-wrap justify-between gap-x-4 pt-2">
           {closed>0 && <button type="button" className={action} onClick={()=>browse("closed",month)}>

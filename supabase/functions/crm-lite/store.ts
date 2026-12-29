@@ -50,7 +50,7 @@ export function createStore(supabase: Client) {
     },
 
     async source(id: string) {
-      const { data, error } = await supabase.from("inquiry_sources").select("id, secret_name").eq("id", id).maybeSingle();
+      const { data, error } = await supabase.from("inquiry_sources").select("id, secret_name").eq("id", id).neq("kind", "manual").maybeSingle();
       if (error) throw new Error(error.message);
       return data ?? null;
     },
