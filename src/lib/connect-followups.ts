@@ -1,13 +1,11 @@
 import type { EventRow, InquiryRow, NoteRow } from "./inquiries-data";
+import { businessDay, CONNECT_LEGACY_TIMEZONE } from "./connect-business-time.ts";
 
 export type Followup = { revision: number; action: "scheduled"|"rescheduled"|"completed"; due: string; task: string };
 export type Activity = { at: string; label: string; detail: string };
 
-export function centralDay(now: number) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone:"America/Chicago", year:"numeric", month:"2-digit", day:"2-digit",
-  }).formatToParts(now);
-  return ["year","month","day"].map(k => parts.find(p => p.type === k)?.value).join("-");
+export function centralDay(now: number, timeZone = CONNECT_LEGACY_TIMEZONE) {
+  return businessDay(now, timeZone);
 }
 
 export function dueLabel(due: string, today: string) {
@@ -30,8 +28,10 @@ export function repeatIds(rows: InquiryRow[]) {
   const first = new Map<string,string>();
   const matches = new Set<string>();
   for (const row of rows) {
-    for (const key of [row.email?.trim().toLowerCase(), row.phone_e164]) {
-      if (!key) continue;
+    for (const [type, value] of [["email", row.email?.trim().toLowerCase()], ["phone", row.phone_e164]]) {
+      if (!value) continue;
+      // Contact identity is tenant-scoped even when an operator has a mixed list.
+      const key = JSON.stringify([row.client_id, type, value]);
       const other = first.get(key);
       if (other && other !== row.id) {
         matches.add(row.id);
