@@ -808,6 +808,8 @@ try {
   const staffRow=managerPage.getByRole("listitem").filter({has:managerPage.getByRole("heading",{name:"Synthetic persisted lead",exact:true})});
   await staffRow.waitFor();
   await repPage.goto(`${staffBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  assert.equal(await repPage.getByRole("navigation",{name:"Compass workspaces"}).count(),0,"client rep cannot see internal switcher");
+  assert.equal(await managerPage.getByRole("navigation",{name:"Compass workspaces"}).count(),0,"client manager cannot see internal switcher");
   await repPage.getByRole("region",{name:"My lead queue"}).getByText("No assigned leads yet.").waitFor();
   await staffRow.getByLabel("Assign owner").selectOption(repMember);
   await staffRow.getByRole("button",{name:"Save assignment"}).click();
