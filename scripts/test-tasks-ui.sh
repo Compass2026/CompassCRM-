@@ -57,6 +57,7 @@ if [ "${UI_SPEC:-}" = "tests/crm-lite-ui.mjs" ]; then
   psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-provisioning.sql" -o /dev/null
   psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-manual-intake.sql" -o /dev/null
   psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-baseline-manual-intake-service-guard.sql" -o /dev/null
+  psql_as postgres -d sandbox --single-transaction -f "$ROOT/tests/fixtures/connect-product-staff-assignments.sql" -o /dev/null
 fi
 # PostgREST connects as authenticator and switches to the JWT's role.
 # (the bootstrap creates it, as production has it)

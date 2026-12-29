@@ -32,7 +32,9 @@ assert.ok(PGRST_URL && JWT_SECRET && PSQL_ADMIN, "run through scripts/test-tasks
 const TEAM = { id: "00000000-0000-4000-a000-000000000001", email: "sandbox-team@compassmarketing.ai" };
 const PORTAL_A = { id: "00000000-0000-4000-a000-000000000011", email: "portal-a@example.test" };
 const PORTAL_B = { id: "00000000-0000-4000-a000-000000000012", email: "portal-b@example.test" };
-const users = new Map([TEAM, PORTAL_A, PORTAL_B].map((u) => [u.id, u]));
+const STAFF_MANAGER={id:"00000000-0000-4000-a003-000000000001",email:"browser-manager@example.test"};
+const STAFF_REP={id:"00000000-0000-4000-a003-000000000002",email:"browser-rep@example.test"};
+const users = new Map([TEAM, PORTAL_A, PORTAL_B, STAFF_MANAGER, STAFF_REP].map((u) => [u.id, u]));
 const CLIENT_A = "00000000-0000-4000-b000-00000000000a";
 const CLIENT_B = "00000000-0000-4000-b000-00000000000b";
 const TOKEN_A = "cit_SANDBOX-TOKEN-A-NOT-REAL";
@@ -785,6 +787,45 @@ try {
   await pacificPerformance.getByText("$2,200.00",{exact:true}).first().waitFor();
   assert.equal(await other.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   ok("Configured Central and Pacific business months, lead dates, follow-ups and won-date reporting agree on the actual signed-in browser; legacy pilot still defaults Central");
+
+  // Actual signed-in staff browser. Neither staff identity has an old portal
+  // membership or pilot grant, so assigned-only summaries are the sole path.
+  const managerMember="00000000-0000-4000-c003-000000000001",repMember="00000000-0000-4000-c003-000000000002";
+  sql(`insert into auth.users(id,email,email_confirmed_at) values
+    ('${STAFF_MANAGER.id}','${STAFF_MANAGER.email}',now()),('${STAFF_REP.id}','${STAFF_REP.email}',now());
+    insert into connect_baseline_private.staff_members(id,client_id,auth_user_id,display_name,role,active) values
+    ('${managerMember}','${CLIENT_A}','${STAFF_MANAGER.id}','Synthetic Manager','manager',true),
+    ('${repMember}','${CLIENT_A}','${STAFF_REP.id}','Synthetic Rep','rep',true)`);
+  const staffBase=`http://localhost:${port}/connect-staff`;
+  const managerPage=await (await contextFor(browser,STAFF_MANAGER)).newPage();
+  const repPage=await (await contextFor(browser,STAFF_REP,{width:390,height:844})).newPage();
+  await managerPage.goto(`${staffBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  await managerPage.getByRole("region",{name:"Team lead queue"}).waitFor();
+  const staffRow=managerPage.getByRole("listitem").filter({has:managerPage.getByRole("heading",{name:"Synthetic persisted lead",exact:true})});
+  await staffRow.waitFor();
+  await repPage.goto(`${staffBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  await repPage.getByRole("region",{name:"My lead queue"}).getByText("No assigned leads yet.").waitFor();
+  await staffRow.getByLabel("Assign owner").selectOption(repMember);
+  await staffRow.getByRole("button",{name:"Save assignment"}).click();
+  await managerPage.getByRole("status").filter({hasText:"Assignment saved"}).waitFor();
+  await managerPage.reload({waitUntil:"networkidle"});
+  assert.equal(await staffRow.getByLabel("Assign owner").inputValue(),repMember);
+  await repPage.reload({waitUntil:"networkidle"});
+  await repPage.getByRole("heading",{name:"Synthetic persisted lead",exact:true}).waitFor();
+  assert.equal(await repPage.getByRole("region",{name:"My lead queue"}).getByRole("listitem").count(),1);
+  assert.equal(await repPage.getByRole("button",{name:"Save assignment"}).count(),0);
+  assert.equal(await repPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.equal(sql(`select count(*) from portal_users where auth_user_id in ('${STAFF_MANAGER.id}','${STAFF_REP.id}')`),"0");
+  await managerPage.goto(`${staffBase}/${CLIENT_B}`,{waitUntil:"networkidle"});
+  assert.equal(await managerPage.getByRole("region",{name:"Team lead queue"}).count(),0);
+  await managerPage.goto(`${staffBase}/${CLIENT_A}`,{waitUntil:"networkidle"});
+  await staffRow.getByLabel("Assign owner").selectOption("");
+  await staffRow.getByRole("button",{name:"Save assignment"}).click();
+  await managerPage.getByRole("status").filter({hasText:"Assignment saved"}).waitFor();
+  await repPage.reload({waitUntil:"networkidle"});
+  await repPage.getByText("No assigned leads yet.").waitFor();
+  assert.equal(sql(`select count(*) from connect_baseline_private.lead_assignments where inquiry_id='${manualId}'`),"2");
+  ok("Sales team UI: actual separate manager and representative sign-ins, assignment/reload, assigned-only mobile read, denied other account, unassign and no broad portal grants");
   assert.equal(twilio.sent.length, 0, "no text was sent");
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);

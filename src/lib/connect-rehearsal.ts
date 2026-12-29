@@ -15,6 +15,9 @@ export function connectRehearsalEnabled() {
 }
 type Client=Awaited<ReturnType<typeof createClient>>;
 type CandidateArgs={
+  connect_product_staff_leads:{p_client:string};
+  connect_product_staff_roster:{p_client:string};
+  connect_product_assign_lead:{p_client:string;p_inquiry:string;p_assignee:string|null;p_expected:number;p_request:string};
   connect_baseline_read:{p_client:string};
   connect_baseline_prepare:{p_client:string;p_time_zone:string};
   connect_baseline_manual_lead:{p_client:string;p_request:string;p_name:string;p_email:string|null;p_phone:string|null;p_service:string|null;p_message:string};
@@ -43,4 +46,22 @@ export function parseBaseline(value:unknown){
   const timeZone=connectTimeZone(row.time_zone);
   return row.state==="prepared_not_activated"&&row.outbound_enabled===false&&
     row.ai_actions_enabled===false&&row.billing_enabled===false&&timeZone?{timeZone}:null;
+}
+
+type StaffLead={id:string;name:string;service_type:string|null;status:string;received_at:string;assigned_member_id:string|null;assignment_revision:number;assigned_name:string|null;assignee_active:boolean};
+type StaffScope={client_id:string;business_name:string;role:"owner"|"manager"|"rep";rows:StaffLead[];limit:number};
+type StaffMember={id:string;name:string;role:string};
+export async function requireRehearsalStaff(clientId:string){
+  if(!connectRehearsalEnabled()||!isUuid(clientId))notFound();
+  const supabase=await createClient();
+  const {data:{user}}=await supabase.auth.getUser();
+  if(!user)redirect("/login");
+  const response=await candidateRpc(supabase,"connect_product_staff_leads",{p_client:clientId});
+  const scope=response.data as StaffScope|null;
+  if(response.error||!scope||scope.client_id!==clientId||!["owner","manager","rep"].includes(scope.role)||!Array.isArray(scope.rows))notFound();
+  return {supabase,scope};
+}
+export async function rehearsalRoster(supabase:Client,clientId:string):Promise<StaffMember[]>{
+  const response=await candidateRpc(supabase,"connect_product_staff_roster",{p_client:clientId});
+  return !response.error&&Array.isArray(response.data)?response.data as StaffMember[]:[];
 }

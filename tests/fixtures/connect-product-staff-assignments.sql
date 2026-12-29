@@ -35,7 +35,7 @@ revoke all on connect_baseline_private.lead_assignments from public,anon,authent
 -- this check never falls back to generic portal or agency team permissions.
 create function connect_baseline_private.staff_leads(p_client uuid)
 returns jsonb language plpgsql stable security definer set search_path=pg_catalog,pg_temp as $$
-declare member_id uuid; member_role text; result jsonb;
+declare member_id uuid; member_role text; result jsonb; business_name text;
 begin
   select m.id,m.role into member_id,member_role
   from connect_baseline_private.staff_members m
@@ -44,6 +44,7 @@ begin
   where m.client_id=p_client and m.auth_user_id=auth.uid() and m.active and s.enabled and s.workspace_enabled;
   if member_id is null or member_role not in('owner','manager','rep')
     then raise exception 'staff_unavailable' using errcode='42501'; end if;
+  select c.name into business_name from public.clients c where c.id=p_client;
   -- Only assigned records for reps. An owner or manager can see unassigned
   -- queue and assignments to active or inactive colleagues. No contact
   -- details, notes, message body, exports, provider access or sends here.
@@ -60,7 +61,7 @@ begin
     where i.client_id=p_client and (member_role in('owner','manager') or a.assigned_member_id=member_id)
     order by i.received_at desc,i.id limit 100
   ) r;
-  return jsonb_build_object('client_id',p_client,'role',member_role,'rows',result,'limit',100);
+  return jsonb_build_object('client_id',p_client,'business_name',business_name,'role',member_role,'rows',result,'limit',100);
 end $$;
 
 create function connect_baseline_private.assign_lead(
@@ -116,3 +117,27 @@ revoke all on function public.connect_product_staff_leads(uuid) from public,anon
 revoke all on function public.connect_product_assign_lead(uuid,uuid,uuid,integer,uuid) from public,anon,authenticated,service_role;
 grant execute on function public.connect_product_staff_leads(uuid) to authenticated;
 grant execute on function public.connect_product_assign_lead(uuid,uuid,uuid,integer,uuid) to authenticated;
+
+create function connect_baseline_private.staff_roster(p_client uuid)
+returns jsonb language plpgsql stable security definer set search_path=pg_catalog,pg_temp as $$
+declare result jsonb;
+begin
+ if auth.uid() is null or not exists(
+  select 1 from connect_baseline_private.staff_members m
+  join connect_baseline_private.baseline_settings b on b.client_id=m.client_id
+  join public.crm_lite_settings s on s.client_id=m.client_id
+  where m.client_id=p_client and m.auth_user_id=auth.uid() and m.active
+   and m.role in ('owner','manager') and s.enabled and s.workspace_enabled
+ ) then raise exception 'staff_unavailable' using errcode='42501'; end if;
+ select coalesce(jsonb_agg(jsonb_build_object('id',m.id,'name',m.display_name,'role',m.role) order by m.display_name,m.id),'[]'::jsonb)
+ into result from connect_baseline_private.staff_members m where m.client_id=p_client and m.active
+ and m.auth_user_id is not null and m.role in('owner','manager','rep');
+ return result;
+end $$;
+revoke all on function connect_baseline_private.staff_roster(uuid) from public,anon,authenticated,service_role;
+grant execute on function connect_baseline_private.staff_roster(uuid) to authenticated;
+create function public.connect_product_staff_roster(p_client uuid)
+returns jsonb language sql stable security invoker set search_path=pg_catalog,pg_temp as
+$$select connect_baseline_private.staff_roster(p_client)$$;
+revoke all on function public.connect_product_staff_roster(uuid) from public,anon,authenticated,service_role;
+grant execute on function public.connect_product_staff_roster(uuid) to authenticated;
