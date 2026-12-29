@@ -7,6 +7,7 @@ import {
   mapTask,
   parseMapsTask,
   validateGrid,
+  classifyMapPost,
 } from "../supabase/functions/_shared/map-grid.ts";
 const source = ts.transpileModule(
   readFileSync("supabase/functions/map-grid-sync/index.ts", "utf8").replace(
@@ -21,11 +22,12 @@ const source = ts.transpileModule(
   },
 ).outputText;
 const uuid = "00000000-0000-4000-a000-000000000001";
-function harness({ member = true, user = true, postFailure = false, geometry } = {}) {
+function harness({ member = true, user = true, postFailure = false, geometry, guardReason = null, wrongResult = false } = {}) {
   let handler,
     posts = 0,
     gets = 0,
     starts = 0;
+  let circuit = false, reservation = null;
   const background = [];
   const config = {
     id: "profile",
@@ -60,7 +62,23 @@ function harness({ member = true, user = true, postFailure = false, geometry } =
     auth: {
       getUser: async () => ({ data: { user: user ? { id: "user" } : null } }),
     },
-    rpc: async (name) => {
+    rpc: async (name, args) => {
+      if (name === "map_grid_post_status") return { data: circuit || guardReason ? { allowed: false, reason: guardReason ?? "circuit_open" } : { allowed: true }, error: null };
+      if (name === "map_grid_authorize_post") {
+        if (circuit || guardReason) return { data: { allowed: false, reason: guardReason ?? "circuit_open" }, error: null };
+        reservation = args.p_check_ids;
+        return { data: { allowed: true, batch_id: "batch" }, error: null };
+      }
+      if (name === "map_grid_finish_post") {
+        assert.deepEqual(Array.from(reservation), Array.from(args.p_receipts, (r) => r.id));
+        for (const receipt of args.p_receipts) {
+          const { id, ...v } = receipt;
+          assert.equal(id, check.id);
+          Object.assign(check, v);
+          if (receipt.state === "unknown" || receipt.state === "failed" || receipt.error) circuit = true;
+        }
+        return { data: null, error: null };
+      }
       if (name === "map_grid_start") starts++;
       return { data: name === "get_secret" ? "secret" : "run", error: null };
     },
@@ -131,6 +149,7 @@ function harness({ member = true, user = true, postFailure = false, geometry } =
     mapTask,
     parseMapsTask,
     validateGrid,
+    classifyMapPost,
     Request,
     Response,
     URL,
@@ -154,6 +173,8 @@ function harness({ member = true, user = true, postFailure = false, geometry } =
         assert.equal(payload[0].search_this_area, false);
         return Response.json({
           status_code: 20000,
+          tasks_count: payload.length,
+          cost: payload.length * 0.0006,
           tasks: payload.map((t) => ({
             id: "task",
             status_code: 20100,
@@ -167,6 +188,8 @@ function harness({ member = true, user = true, postFailure = false, geometry } =
         status_code: 20000,
         tasks: [
           {
+            id: wrongResult ? "another-task" : "task",
+            data: { tag: "check" },
             status_code: 20000,
             result: [
               {
@@ -291,3 +314,31 @@ for (const [label, geometry, reason] of [
     assert.equal(h.check.state, "planned");
     assert.match(h.run.error, reason);
   });
+
+for (const guardReason of ["disabled", "historical_unknown", "profile_not_approved", "budget_cap", "circuit_open"]) {
+  test(`paid guard ${guardReason} refuses existing and later-date submissions`, async () => {
+    const h = harness({ guardReason });
+    await h.request();
+    assert.equal(h.counts().posts, 0);
+    assert.equal(h.check.state, "planned");
+    assert.match(h.run.error, new RegExp(guardReason));
+    h.run.request_key = "earlier";
+    assert.equal((await h.request("start", true, "next-week")).status, 503);
+    assert.equal(h.counts().starts, 0);
+  });
+}
+test("mismatched GET receipt cannot become rank data", async () => {
+  const h = harness({ wrongResult: true });
+  await h.request();
+  assert.equal(h.check.state, "queued");
+  assert.equal(h.check.position, undefined);
+  assert.equal(h.counts().posts, 1);
+  await h.request();
+  assert.equal(h.counts().posts, 1);
+});
+test("paid live identity discovery stays disabled", async () => {
+  const h = harness();
+  assert.equal((await h.request("discover")).status, 409);
+  assert.equal(h.counts().posts, 0);
+  assert.equal(h.counts().gets, 0);
+});
