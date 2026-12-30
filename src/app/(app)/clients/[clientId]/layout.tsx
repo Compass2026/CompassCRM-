@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { Badge } from "@/components/ui/badge";
 import { clientStatusStyles } from "@/lib/labels";
@@ -27,6 +27,7 @@ export default async function ClientLayout({
   ]);
 
   if (!client) notFound();
+  if (client.service_scope === "internal") redirect("/connect-internal");
 
   return (
     <div className="space-y-6">

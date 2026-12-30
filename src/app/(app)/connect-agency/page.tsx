@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { authorizedHostedPilot } from "@/lib/connect-hosted";
 import { salesAdminClient } from "@/lib/compass-sales-server";
 import { salesStages,salesStageNames,salesStageColors,centralDate,money } from "@/lib/compass-sales";
 
@@ -14,6 +15,7 @@ export default async function CompassAgencyConnect(){
   // This is an internal agency view, not a new CRM client or cloned pipeline.
   const db=await salesAdminClient();
   const today=centralDate();
+  const hostedPilot = await authorizedHostedPilot(db);
   const [stageCounts,queue,unchecked,overdue]=await Promise.all([
     Promise.all(salesStages.map(async stage=>{
       const r=await db.from("compass_sales_prospects").select("id",{count:"exact",head:true}).eq("stage",stage);
@@ -32,7 +34,7 @@ export default async function CompassAgencyConnect(){
   return <div data-wide-page className="space-y-5">
     <header className="game-hero" data-game-view="connect"><p className="game-eyebrow">Compass Connect · Internal agency workspace</p><h1 className="mt-2">Compass Marketing</h1>
       <p className="game-hero-copy mt-2 max-w-2xl">Work from the same Compass Sales records Scout and Architect already use. Client inquiries remain separate. No client account, duplicate prospect, or new access is created.</p>
-      <div className="mt-4 flex flex-wrap gap-2"><Link className="game-action game-action-primary" href="/sales">Open Compass Sales →</Link><Link className={primary} href="/sales/new">New prospect</Link><Link className="game-action game-action-ghost" href="/command">Command Center</Link></div></header>
+      <div className="mt-4 flex flex-wrap gap-2"><Link className="game-action game-action-primary" href="/sales">Open Compass Sales →</Link>{hostedPilot&&<Link className="game-action game-action-primary" href="/connect-internal">Open inbound leads →</Link>}<Link className={primary} href="/sales/new">New prospect</Link><Link className="game-action game-action-ghost" href="/command">Command Center</Link></div></header>
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Canonical agency sales summary">
       {[["Open prospects",open,"Not closed","teal"],["Qualified onward",qualified,"Recorded qualification or later stage","purple"],["Conflict unchecked",unchecked.error?null:unchecked.count,"Research only until cleared","warn"],["Past due",overdue.error?null:overdue.count,"Open next action, before today",overdue.error||overdue.count===null?"warn":overdue.count>0?"alert":"success"]].map(([label,value,detail,tone])=><section key={label} className="game-stat" data-game-tone={tone}><h2 className="game-stat-label">{label}</h2><p className="game-stat-value mt-3">{countText(value as number|null)}</p><p className="game-stat-caption mt-2">{detail}</p></section>)}
     </div>
