@@ -332,6 +332,7 @@ try {
   try { await until(()=>sql("select architect_status || ':' || revision from compass_sales_prospects where id='"+id+"'")==="ready_for_sales:3","Architect audit persisted"); }
   catch(error) { console.error("Audit save refusal:",await page.getByRole("alert").allTextContents(),"Stored",sql("select architect_status,revision from compass_sales_prospects where id='"+id+"'")); throw error; }
   await page.reload({waitUntil:"networkidle"});
+  await page.getByText("Read complete audit, raw findings and sources",{exact:true}).click();
   assert.equal(await page.getByRole("link",{name:/Open internal audit result/}).getAttribute("href"),"https://executive.example.test/tasks/audit");
   assert.equal(sql("select event_kind from compass_sales_history where prospect_id='"+id+"' and revision=3"),"architect_audit");
   if(SHOTS) await page.screenshot({path:SHOTS+"/architect-audit.png",fullPage:true});
@@ -476,6 +477,61 @@ try {
   assert.match(await pipelineView.getByRole("link",{name:/Lost/}).innerText(),/Lost\s*2/);
   assert.equal(await page.getByRole("region",{name:"Agency next actions"}).getByText("No unsuppressed open prospects.",{exact:true}).count(),1);
   assert.equal(sql("select count(*) from compass_sales_prospects"),"3","agency reads the existing register only");
+  // One new fictional discovered prospect for the scorecard-specific proof.
+  await page.goto(base+"/sales/import",{waitUntil:"networkidle"});
+  await page.getByLabel("Prospect JSON").fill(JSON.stringify([{...batchItem,name:"Synthetic Scorecard",industry:"HVAC",source_url:"https://scorecard.example.test"}]));
+  await page.getByRole("button",{name:"Add discovered prospects"}).click();
+  await page.waitForURL(/\/sales\?added=1/);
+  const scoreId=sql("select id from compass_sales_prospects where name='Synthetic Scorecard'");
+  await page.goto(base+"/sales/"+scoreId,{waitUntil:"networkidle"});
+  assert.equal(await page.getByText("Not graded",{exact:true}).count(),3);
+  assert.equal(await page.locator("[data-comparison-row]").count(),12);
+  await page.getByLabel("Architect audit status",{exact:true}).selectOption("draft");
+  const today=sql("select (now() at time zone 'America/Chicago')::date");
+  const end=sql("select ((now() at time zone 'America/Chicago')::date-1)::date");
+  const start=sql("select ((now() at time zone 'America/Chicago')::date-28)::date");
+  await page.getByLabel(/Audit check date/).fill(today);
+  await page.getByLabel(/Architect audit summary/).fill("Synthetic public evidence and next action. 30d check calls; 60d publish cases; 90d measure outcomes.");
+  await page.getByLabel(/Internal audit result/).fill("https://scorecard.example.test/audit");
+  await page.getByText("Edit verified publishing counts (optional)",{exact:true}).click();
+  await page.getByLabel("Observation window start",{exact:true}).fill(start);
+  await page.getByLabel("Observation window end (inclusive)",{exact:true}).fill(end);
+  await page.getByLabel("Social posts actual (28 days)",{exact:true}).fill("8");
+  await page.getByLabel("Social posts verified source",{exact:true}).fill("https://scorecard.example.test/social");
+  await page.getByLabel("Blog posts actual (28 days)",{exact:true}).fill("0");
+  await page.getByLabel("Blog posts verified source",{exact:true}).fill("https://scorecard.example.test/blog");
+  await page.getByText("Edit public website grade (optional)",{exact:true}).click();
+  await page.getByLabel("Website review date",{exact:true}).fill(today);
+  await page.getByLabel("Website review source",{exact:true}).fill("https://scorecard.example.test");
+  await page.getByLabel("Website grade scope and evidence",{exact:true}).fill("Fictional sampled desktop site only");
+  for(const [i,v] of ["Service and market clarity","Desktop design and brand","Navigation and sampled routes","Core service detail","Local proof","Public trust","Title, meta and canonical","Semantics and basic accessibility","Visible lead path","Current useful content"].entries()){
+    await page.getByLabel(v+" (0–10)",{exact:true}).fill(String([8,8,8,7,8,8,10,4,9,2][i]));
+  }
+  await page.getByLabel(/Change note/).fill("Verified fictional website and social count; no outreach.");
+  await page.getByRole("button",{name:"Save update"}).click();
+  await page.waitForURL(/\/sales\/[^/]+\?saved=1/);
+  await page.getByText("72/100 · C",{exact:true}).waitFor();
+  await page.getByText("40/100 · F",{exact:true}).waitFor();
+  assert.equal(await page.locator("[data-comparison-row]").count(),12);
+  assert.deepEqual(await page.locator("[data-comparison-row] > div").evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).borderTopWidth)),Array(24).fill("2px"));
+  assert.equal(await page.getByText("14/20",{exact:true}).count(),1);
+  await page.getByText("0 / 28 days",{exact:true}).waitFor();
+  assert.equal(sql("select stage || ':' || conflict_status || ':' || revision from compass_sales_prospects where id='"+scoreId+"'"),"discovered:unchecked:2");
+  assert.equal(sql("select (architect_cadence->'blog'->>'count') from compass_sales_prospects where id='"+scoreId+"'"),"0");
+  await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.getByText("Read complete audit, raw findings and sources",{exact:true}).click();
+  await page.getByRole("link",{name:"Open internal audit result ↗"}).waitFor({state:"visible"});
+  // Unrelated saved change preserves grades, status and revision.
+  await page.getByLabel(/Change note/).fill("Fictional unrelated follow-up; grades retained.");
+  await page.getByRole("button",{name:"Save update"}).click();
+  await until(()=>sql("select revision from compass_sales_prospects where id='"+scoreId+"'")==="3","unrelated update persisted");
+  await page.reload({waitUntil:"networkidle"});
+  await page.getByText("72/100 · C",{exact:true}).waitFor();
+  await page.getByText("40/100 · F",{exact:true}).waitFor();
+  assert.equal(await page.locator("[data-comparison-row]").count(),12);
+  assert.equal(await page.getByText("14/20",{exact:true}).count(),1);
+  assert.equal(sql("select count(*) from compass_sales_history where prospect_id='"+scoreId+"'"),"3");
+  console.log("Architect native authenticated UI scorecard persistence and held stage proof passed.");
   assert.deepEqual(errors,[]);
   assert.deepEqual(unexpected,[]);
   console.log("Compass Sales and Command entry-point browser checks passed: role directory, canonical links, responsive and admin isolation; sales intake, stage/evidence gate, read-only pipeline bubbles and terminal/hold paths, source history, duplicate, and suppression.");
