@@ -276,8 +276,8 @@ try {
   const rankedCard=mobileCards.getByRole("listitem").filter({has:team.getByRole("heading",{name:"a plumber",exact:true})});
   const currentRank=rankedCard.locator("[data-rank-value]");
   assert.equal(await currentRank.innerText(),"#5");
-  const box=await currentRank.boundingBox();
-  assert.ok(box&&box.x>=0&&box.x+box.width<=390,"latest rank fits without horizontal scrolling");
+  const rankBadgeBox=await currentRank.boundingBox();
+  assert.ok(rankBadgeBox&&rankBadgeBox.x>=0&&rankBadgeBox.x+rankBadgeBox.width<=390,"latest rank fits without horizontal scrolling");
   assert.match(await rankedCard.innerText(),/A home[\s\S]*#9[\s\S]*Up 4/);
   assert.match(await mobileCards.innerText(),/z fixture unmeasured[\s\S]*Not measured/);
   if(shots)await rankedCard.screenshot({path:`${shots}/agency-organic-rank-ranked-mobile.png`});
