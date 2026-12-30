@@ -1,0 +1,188 @@
+/* Connect's opt-in visual layer. No applicability outside the explicitly
+   scoped authenticated workspace; selectors never alter action behavior. */
+[data-connect-v2-ui="true"] {
+  --connect-navy: #102b4e;
+  --connect-navy-deep: #0b203a;
+  --connect-sky: #e8f2ff;
+  --connect-blue: #1e4b83;
+  --connect-orange: #bf440c;
+  --connect-orange-soft: #fff0da;
+  --connect-line: #bad0ea;
+  --connect-shadow: 0 4px 0 #102b4e0c, 0 10px 28px #102b4e12;
+  border-color: var(--connect-line);
+  background: linear-gradient(155deg,#f9fbff 3%,var(--connect-sky) 62%);
+  color: var(--connect-navy-deep);
+  box-shadow: 0 16px 40px #102b4e1c;
+  border-radius: 1.5rem;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-nav] {
+  background: linear-gradient(117deg,var(--connect-navy-deep),var(--connect-navy) 62%,#244e7b);
+  border-bottom: 4px solid #ff8b43;
+  padding: .9rem clamp(.6rem,2.2vw,1.5rem);
+  gap: .75rem;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-nav] > div {
+  padding: 0 .25rem;
+  font-size: clamp(1.2rem,2.5vw,1.6rem);
+  font-weight: 800;
+  letter-spacing: -.035em;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-nav] nav {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: .33rem;
+  padding: .22rem;
+  border: 1px solid #ffffff25;
+  border-radius: 1rem;
+  background: #ffffff08;
+  margin: 0;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-nav] button {
+  min-height: 3rem;
+  min-width: 0;
+  border: 0;
+  border-radius: .75rem;
+  padding: .55rem .25rem;
+  font-size: clamp(.72rem,1.6vw,.95rem);
+  font-weight: 750;
+  color: #e8f2ff;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-nav] button[aria-pressed="true"] {
+  color: var(--connect-navy-deep);
+  background: #fff;
+  box-shadow: inset 0 -3px #f27b32;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-nav] button[aria-pressed="true"] span {
+  background: var(--connect-sky);
+  color: var(--connect-navy);
+}
+[data-connect-v2-ui="true"] [data-connect-v2-nav] button:not([aria-pressed="true"]):hover { background: #ffffff16; }
+[data-connect-v2-ui="true"] [data-connect-v2-heading] {
+  padding: clamp(1.15rem,3vw,2rem);
+  border-radius: 1.3rem;
+  color: #fff;
+  background: radial-gradient(ellipse at 100% 0,#345e89,transparent 68%),var(--connect-navy);
+  box-shadow: 0 7px 0 #102b4e12,0 12px 30px #102b4e20;
+  margin-bottom: 1.5rem;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-heading] h1 {
+  color: #fff;
+  font-size: clamp(2rem,4vw,2.75rem);
+  line-height: 1.12;
+  font-weight: 850;
+  overflow-wrap: anywhere;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-heading] > div > p {
+  color: #ffd6b2;
+  font-size: .8rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  overflow-wrap: anywhere;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-heading] > p { color: #e8f2ff; }
+[data-connect-v2-ui="true"] [data-connect-v2-card],
+[data-connect-v2-ui="true"] [aria-label="Scheduled follow-ups"],
+[data-connect-v2-ui="true"] [aria-label="Revenue by source"] {
+  border: 2px solid var(--connect-line);
+  border-radius: 1.25rem;
+  box-shadow: var(--connect-shadow);
+}
+[data-connect-v2-ui="true"] [data-connect-v2-card="attention"],
+[data-connect-v2-ui="true"] [aria-label="Scheduled follow-ups"] {
+  border-color: #f2be83;
+  background: linear-gradient(148deg,#fff8ed,#fff 50%);
+}
+[data-connect-v2-ui="true"] [data-connect-v2-card] h2,
+[data-connect-v2-ui="true"] [aria-label="Scheduled follow-ups"] h2,
+[data-connect-v2-ui="true"] [aria-label="Revenue by source"] h2 {
+  font-size: clamp(1.25rem,2.5vw,1.55rem);
+  line-height: 1.25;
+  font-weight: 800;
+  color: var(--connect-navy);
+}
+[data-connect-v2-ui="true"] [data-connect-v2-card="attention"] button.bg-blue-800 {
+  border-radius: .85rem;
+  background: var(--connect-orange);
+  box-shadow: 0 3px 0 #7c2c09;
+  font-weight: 750;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-card="attention"] button.bg-blue-800:hover { background: #a8370a; }
+[data-connect-v2-ui="true"] [data-connect-v2-metrics] {
+  gap: .35rem;
+  padding: .5rem;
+  background: var(--connect-navy);
+  border-radius: 1.05rem;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-metrics] button {
+  background: #ffffff0e;
+  border: none;
+  border-radius: .75rem;
+  padding: .85rem .2rem;
+  min-height: 4.75rem;
+  text-align: center;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-metrics] button strong {
+  font-size: clamp(1.8rem,4vw,2.65rem);
+  font-weight: 850;
+  line-height: 1;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-metrics] button span { overflow-wrap: anywhere; }
+[data-connect-v2-ui="true"] [data-connect-v2-metrics] button:enabled:hover {background: #ffffff21;}
+[data-connect-v2-ui="true"] [aria-label="Filter by status"] button[aria-pressed="true"] {
+  background: var(--connect-navy);
+  border-color: var(--connect-navy);
+  box-shadow: inset 0 -3px #ff8b43;
+}
+[data-connect-v2-ui="true"] [aria-label="Lead pipeline"] [data-opportunity] {
+  border-radius: .95rem;
+  box-shadow: 0 3px 10px #102b4e0e;
+}
+[data-connect-v2-ui="true"] [aria-label="Website performance"],
+[data-connect-v2-ui="true"] [aria-label="Published work"] {
+  border-color: var(--connect-line);
+  border-radius: 1.25rem;
+  box-shadow: var(--connect-shadow);
+}
+[data-connect-v2-ui="true"] :is(button,a,input,textarea,select,summary):focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 3px;
+}
+[data-connect-v2-ui="true"] [data-connect-v2-nav] button:focus-visible {
+  outline-color: #ffd4a6;
+}
+@media (min-width: 1024px) {
+  [data-connect-v2-ui="true"] [data-connect-v2-nav] nav { min-width: min(30rem,100%); }
+  [data-connect-v2-ui="true"] [data-connect-v2-nav] button { padding-inline: .7rem; }
+}
+@media (max-width: 400px) {
+  [data-connect-v2-ui="true"] [data-connect-v2-nav] nav { gap: .15rem; }
+  [data-connect-v2-ui="true"] [data-connect-v2-nav] button { padding-inline: .05rem; }
+  [data-connect-v2-ui="true"] [data-connect-v2-metrics] { gap: .2rem; padding: .3rem; }
+}
+[data-connect-v2-ui="true"] :is([aria-label="Original inquiry"],[aria-label="Lead sales"],[aria-label="Lead follow-up"],#conversation,#lead-history) {
+  border-color: var(--connect-line);
+  border-radius: 1.15rem;
+  box-shadow: var(--connect-shadow);
+}
+[data-connect-v2-ui="true"] :is([aria-label="Original inquiry"],[aria-label="Lead sales"],[aria-label="Lead follow-up"],#conversation,#lead-history) :is(h2,h3) {
+  font-weight: 800;
+  color: var(--connect-navy);
+}
+/* Do not stretch an empty attention queue to the taller performance card. */
+[data-connect-v2-ui="true"] [data-connect-v2-dashboard-grid] { align-items: start; }
+[data-connect-v2-ui="true"] [data-connect-v2-new-leads] {
+  border: 1px solid #efb477;
+  border-radius: .75rem;
+  padding-inline: .8rem;
+  color: #8d3209;
+  background: var(--connect-orange-soft);
+  font-weight: 750;
+}
+@media (max-width: 639px) {
+  [data-connect-v2-ui="true"] [data-connect-v2-pipeline-toolbar] {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+  }
+  [data-connect-v2-ui="true"] [data-connect-v2-pipeline-toolbar] > div { width: 100%; }
+  [data-connect-v2-ui="true"] [data-connect-v2-pipeline-toolbar] label { min-width: 0; }
+}

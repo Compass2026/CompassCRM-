@@ -6,6 +6,7 @@ import { marketingFeed } from "@/lib/connect-marketing";
 import { loadInquiries, loadInquiry, loadConnectInquiries } from "@/lib/inquiries-data";
 import { ClientWorkspace } from "@/components/client-workspace/workspace";
 import { isUuid } from "@/lib/tasks";
+import { unifiedConnectPresentation } from "@/lib/connect-presentation";
 
 // Team-only review outside the agency navigation, sharing the portal shell.
 // Explicit authorization here also protects future layout refactors.
@@ -61,6 +62,7 @@ export default async function WorkspacePreviewPage({
         now={renderedAt}
         total={count ? count.count : list.counts.all}
         articles={articles}
+        unifiedPresentation={articles !== null && !!workspace.data?.client_id && unifiedConnectPresentation(workspace.data.client_id, process.env.COMPASS_CONNECT_UNIFIED_UI_CLIENT_ID)}
         marketing={articles ? marketingFeed(workspace.data?.connect_marketing, renderedAt) : null}
         selected={detail?.inquiry ?? null}
         notes={detail?.notes ?? []}
