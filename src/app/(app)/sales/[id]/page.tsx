@@ -2,8 +2,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { salesAdminClient } from "@/lib/compass-sales-server";
-import { centralDate,salesStageNames,salesStageColors,architectStatusNames,validPublicUrl } from "@/lib/compass-sales";
+import { centralDate,salesStageNames,salesStageColors,validPublicUrl } from "@/lib/compass-sales";
 import { SalesProspectForm } from "@/components/sales-prospect-form";
+import { ArchitectScorecard } from "@/components/architect-scorecard";
 import { SalesPipelineStepper } from "@/components/sales-pipeline-stepper";
 import { isUuid } from "@/lib/tasks";
 
@@ -48,9 +49,10 @@ export default async function SalesProspectPage({params,searchParams}:{
       <SalesPipelineStepper stage={p.stage} lastBeforeLoss={lastBeforeLoss} conflictStatus={p.conflict_status} suppressed={Boolean(p.suppressed_at)}/>
     </header>
     {flash.saved==="1" && <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800">Prospect saved. No outreach was sent.</p>}
+    <ArchitectScorecard prospect={p} asOf={centralDate()} evidence={p.architect_cadence??{}}/>
     <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-5">
-        {p.architect_status!=="not_started" && <section className="rounded-2xl border border-violet-200 bg-violet-50 p-5 space-y-3"><p className="text-xs font-bold uppercase tracking-wider text-violet-800">Architect · Audit</p><h2 className="text-lg font-bold text-violet-950">{architectStatusNames[p.architect_status]}</h2><p className="text-sm text-violet-900">Checked {p.architect_date}</p><p className="break-words whitespace-pre-wrap text-sm text-violet-950">{p.architect_summary}</p><div className="flex flex-wrap gap-3">{p.architect_result_url&&validPublicUrl(p.architect_result_url)&&<a href={p.architect_result_url} target="_blank" rel="noreferrer" className="rounded-xl bg-violet-800 px-4 py-3 text-sm font-semibold text-white">Open internal audit result ↗</a>}{p.architect_evidence_url&&validPublicUrl(p.architect_evidence_url)&&<a href={p.architect_evidence_url} target="_blank" rel="noreferrer" className="rounded-xl border border-violet-400 px-4 py-3 text-sm font-semibold text-violet-950">Supporting evidence ↗</a>}</div></section>}
+
         <SalesProspectForm key={p.revision} prospect={p} today={centralDate()}/>
       </div>
       <section className="surface h-fit min-w-0 space-y-4 p-4 sm:p-5">

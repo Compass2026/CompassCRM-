@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cadenceGrade, gradeBand,auditPresentation } from "../src/lib/architect-scorecard.ts";
+const asOf="2026-12-30";
+const e=(count,over={})=>({count,start:"2026-12-02",end:"2026-12-29",source:"https://example.com/posts",complete:true,...over});
+test("unknown is not a zero or a grade",()=>{assert.deepEqual([cadenceGrade({},asOf).score,cadenceGrade({},asOf).coverage],[null,0]);assert.equal(cadenceGrade({social:e(0)},asOf).score,null)});
+test("four exact verified 28-day counts; cap each independently",()=>{assert.equal(cadenceGrade({social:e(40),blog:e(12),gbp:e(20),pages:e(4)},asOf).score,100);assert.equal(cadenceGrade({social:e(20),blog:e(0),gbp:e(20),pages:e(4)},asOf).score,75)});
+test("confirmed zero is legitimate, not unknown",()=>assert.equal(cadenceGrade({social:e(0),blog:e(0),gbp:e(0),pages:e(0)},asOf).grade,"F"));
+test("coverage and date/provenance constraints",()=>{for(const bad of [e(-1),e(2.5),e(1,{complete:false}),e(1,{end:"2026-12-30"}),e(1,{source:"javascript:alert(1)"}),e(1,{start:"2026-12-01"})])assert.equal(cadenceGrade({social:bad},asOf).coverage,0);assert.equal(cadenceGrade({social:e(20),blog:e(12,{start:"2026-12-01",end:"2026-12-28"}),gbp:e(20),pages:e(4)},asOf).score,null)});
+test("grade bands",()=>assert.deepEqual([100,90,89,80,79,70,69,60,59,0].map(gradeBand),["A","A","B","B","C","C","D","D","F","F"]));
+test("legacy notes never create grade or infer count",()=>{let t=auditPresentation("Seven listed posts all 2021. 30d review site; 60d cases; 90d track bookings. Opener: Let's refresh the site. CURRENT → COMPASS weekly: Social unverified → 5 (2 Reels); blogs Latest listed Jul 2021 → 3; GBP unverified → 5; new webpages unverified → 1.");assert.equal(t.blogObservation,"Latest listed Jul 2021");assert.equal(t.roadmap.length,3);assert.equal(t.headline,"Seven listed posts all 2021.");assert.equal(auditPresentation("Weekly social unknown vs 5 (2 Reels), blogs unknown vs 3, GBP unknown vs 5, pages unknown vs 1.").blogObservation,null)});
+import { readCadenceFields } from "../src/lib/architect-scorecard.ts";
+test("explicit observed count and source validation; blank stays missing",()=>{
+ const f=new FormData(); f.set("cadence_start","2026-12-02");f.set("cadence_end","2026-12-29");
+ assert.deepEqual(readCadenceFields(f,asOf,asOf),{evidence:{}});
+ f.set("cadence_social_count","0");assert.ok("error" in readCadenceFields(f,asOf,asOf));
+ f.set("cadence_social_source","https://example.com/social");
+ const actual=readCadenceFields(f,asOf,asOf);assert.equal(actual.evidence.social.count,0);
+ assert.ok("error" in readCadenceFields(f,asOf,"2026-12-29"));
+ f.set("cadence_blog_count","-1");f.set("cadence_blog_source","https://example.com/blog");
+ assert.ok("error" in readCadenceFields(f,asOf,asOf));
+});
+import { websiteChecks,websiteGrade,readPublicWebsiteFields } from "../src/lib/architect-scorecard.ts";
+test("public website score based on ten explicit checks, not publishing grade",()=>{
+ const input={asOf,source:"https://example.com",scope:"Home, service, blog; desktop only",scores:Object.fromEntries(websiteChecks.map(([k],i)=>[k,[8,8,8,7,8,8,10,4,9,2][i]]))};
+ assert.deepEqual(websiteGrade(input,asOf),{score:72,grade:"C"});
+ assert.equal(websiteGrade({...input,scores:{clarity:8}},asOf),null);
+ assert.equal(websiteGrade({...input,source:"javascript:alert(1)"},asOf),null);
+ const form=new FormData();assert.deepEqual(readPublicWebsiteFields(form,asOf,asOf),{review:null});
+ form.set("website_review_asof",asOf);form.set("website_review_source",input.source);form.set("website_review_scope",input.scope);
+ for(const [k] of websiteChecks)form.set("website_review_"+k,String(input.scores[k]));
+ assert.equal(websiteGrade(readPublicWebsiteFields(form,asOf,asOf).review,asOf).score,72);
+ form.set("website_review_clarity","11");assert.ok("error" in readPublicWebsiteFields(form,asOf,asOf));
+});

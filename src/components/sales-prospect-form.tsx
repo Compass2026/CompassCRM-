@@ -4,6 +4,7 @@ import { startTransition, useActionState, useState } from "react";
 import { saveSalesProspect } from "@/app/compass-sales-actions";
 import { allowedStages, salesStageNames, architectStatuses, architectStatusNames, type CompassSalesProspect } from "@/lib/compass-sales";
 import { Button } from "@/components/ui/button";
+import { channels,websiteChecks } from "@/lib/architect-scorecard";
 
 function Field({label,name,value,type="text",required=false,maxLength,placeholder}: {
   label:string; name:string; value?:string|number|null; type?:string; required?:boolean; maxLength?:number; placeholder?:string;
@@ -30,6 +31,8 @@ export function SalesProspectForm({prospect:p,today}:{prospect?:CompassSalesPros
   const [conflict,setConflict]=useState<string>(p?.conflict_status??"unchecked");
   const [stage,setStage]=useState<string>(p?.stage??"discovered");
   const [auditStatus,setAuditStatus]=useState<string>(p?.architect_status??"not_started");
+  const savedCadence=p?.architect_cadence??{};
+  const sample=Object.values(savedCadence)[0];
   return <form action={action} onSubmit={event=>{
     // React automatically resets a form submitted via the action prop even
     // when the server returns a validation error. Dispatch explicitly in a
@@ -82,6 +85,30 @@ export function SalesProspectForm({prospect:p,today}:{prospect?:CompassSalesPros
       <Area label="Architect audit summary & direction" name="architect_summary" value={p?.architect_summary} maxLength={4000} placeholder="Verified footprint gaps, business-specific priorities, recommended 90-day direction; label unknowns"/>
       <Field label="Internal audit result / Executive OS link" name="architect_result_url" type="url" value={p?.architect_result_url} maxLength={2048} placeholder="https://"/>
       <Field label="Supporting evidence link (optional)" name="architect_evidence_url" type="url" value={p?.architect_evidence_url} maxLength={2048} placeholder="https://"/>
+      <details className="rounded-xl border p-4">
+        <summary className="cursor-pointer font-bold text-sky-900">Edit public website grade (optional)</summary>
+        <input type="hidden" name="website_review_edit" value="v1"/>
+        <p className="my-2 text-sm text-muted-foreground">Ten public-facing checks, each 0–10. Record actual observed evidence and sampled scope. Do not claim mobile, speed, backend or rankings tested from a public screenshot. Leave all fields blank if not assessed.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Website review date" type="date" name="website_review_asof" value={p?.architect_website_review?.asOf}/>
+          <Field label="Website review source" type="url" name="website_review_source" value={p?.architect_website_review?.source} maxLength={2048}/>
+        </div>
+        <Area label="Website grade scope and evidence" name="website_review_scope" value={p?.architect_website_review?.scope} maxLength={1000}/>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">{websiteChecks.map(([key,label])=><Field key={key} label={label+" (0–10)"} name={"website_review_"+key} value={p?.architect_website_review?.scores[key]} maxLength={2}/>)}</div>
+      </details>
+      <details className="rounded-xl border p-4">
+        <summary className="cursor-pointer font-bold text-sky-900">Edit verified publishing counts (optional)</summary>
+        <input type="hidden" name="cadence_edit" value="v1"/>
+        <p className="my-2 text-sm text-muted-foreground">Use the same 28 complete days, ending before the audit date. A count is a complete count of unique published items with a source. Set 0 only when verified zero, otherwise leave both fields blank. Social includes Reels, not in addition.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Observation window start" type="date" name="cadence_start" value={sample?.start}/>
+          <Field label="Observation window end (inclusive)" type="date" name="cadence_end" value={sample?.end}/>
+        </div>
+        {channels.map(c=><div key={c.id} className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <Field label={c.label+" actual (28 days)"} name={"cadence_"+c.id+"_count"} value={savedCadence[c.id]?.count} maxLength={10}/>
+          <Field label={c.label+" verified source"} name={"cadence_"+c.id+"_source"} type="url" value={savedCadence[c.id]?.source} maxLength={2048}/>
+        </div>)}
+      </details>
       <p className="text-xs text-muted-foreground">Ready for sales requires a date, summary and actual result link. Use the change note to identify what Architect checked and what remains open.</p>
     </section>
     <section className="surface space-y-4 p-4 sm:p-5">

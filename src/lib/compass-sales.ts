@@ -1,3 +1,4 @@
+import { readCadenceFields,readPublicWebsiteFields,type CadenceEvidence,type PublicWebsiteReview } from "./architect-scorecard.ts";
 export const salesStages = [
   "discovered", "qualified", "outreach_approved", "contacted", "responded",
   "meeting_booked", "proposal", "won", "lost",
@@ -23,6 +24,8 @@ export type CompassSalesWrite = {
   fit_score: number | null; fit_note: string | null; conflict_status: ConflictStatus; conflict_note: string | null;
   architect_status: ArchitectStatus; architect_date: string | null; architect_summary: string | null;
   architect_result_url: string | null; architect_evidence_url: string | null;
+  architect_cadence?: CadenceEvidence;
+  architect_website_review?: PublicWebsiteReview|null;
   next_owner: string; next_action: string; due_on: string | null; deal_value_cents: number | null;
   last_change_note: string;
 };
@@ -102,6 +105,20 @@ export function readSalesForm(form: FormData, current?: CompassSalesProspect, to
   if (!row.source_url || ![row.website_url,row.source_url,row.evidence_url,row.contact_source_url].every(validPublicUrl))
     return {error:"Provide a public http(s) source and valid public links, without credentials."};
   if ([row.architect_result_url,row.architect_evidence_url].some(url=>url && (!url.startsWith("https://")||!validPublicUrl(url)))) return {error:"Architect evidence and result links must be authorized HTTPS URLs."};
+  // Old clients and batch imports omit the marker: retain existing structured
+  // evidence rather than implicitly replacing it with unknown values.
+  if(form.get("cadence_edit")==="v1"){
+    const checkedCadence=readCadenceFields(form,today,row.architect_date);
+    if("error" in checkedCadence)return checkedCadence;
+    if(row.architect_status==="not_started"&&Object.keys(checkedCadence.evidence).length)return {error:"Begin the Architect draft before recording cadence evidence."};
+    row.architect_cadence=checkedCadence.evidence;
+  }
+  if(form.get("website_review_edit")==="v1"){
+    const checkedWebsite=readPublicWebsiteFields(form,today,row.architect_date);
+    if("error" in checkedWebsite)return checkedWebsite;
+    if(row.architect_status==="not_started"&&checkedWebsite.review)return {error:"Begin an Architect audit before saving a website grade."};
+    row.architect_website_review=checkedWebsite.review;
+  }
   const auditDetails=[row.architect_summary,row.architect_date,row.architect_result_url,row.architect_evidence_url];
   if(row.architect_status==="not_started"&&auditDetails.some(Boolean)) return {error:"Choose Draft or Ready for sales when saving an audit."};
   if(row.architect_status!=="not_started"&&(!row.architect_summary||!row.architect_date||!day(row.architect_date)||row.architect_date>today))
