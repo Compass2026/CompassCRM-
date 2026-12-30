@@ -69,7 +69,7 @@ export const REASON_TEXT: Record<string, string> = {
   program_site_missing: "The site program has no website URL.",
   list_missing: "No Core 50 list exists for this site.",
   list_not_approved: "The Core 50 list is a proposal; a teammate must approve it on the Keywords tab.",
-  list_size: "The list does not hold exactly 50 distinct keywords.",
+  list_size: "The list must hold 50–100 distinct keywords.",
   keyword_missing: "List members no longer exist as this client's keywords.",
   keyword_inactive: "List members are inactive.",
   intent_missing: "List members have no search intent.",

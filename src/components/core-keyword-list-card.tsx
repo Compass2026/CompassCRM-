@@ -9,30 +9,28 @@ type Keyword = {
   is_active: boolean; service_id: string | null;
 };
 
-// The database approves a list only with exactly this many valid keywords
-// (20261027191343, core_list_incomplete); the card mirrors the rule so an
-// incomplete proposal is never offered for approval.
-const CORE_LIST_SIZE = 50;
+// The original cohort is retained as an ordered baseline; reviewed growth is 50–100.
+import { coreListReviewable, CORE_LIST_MIN, CORE_LIST_MAX } from "@/lib/core-list-growth";
 
 type CoreListRow = {
   id: string; version: number; status: string; keyword_ids: string[]; source_ref: string; proposed_at: string; approved_at: string | null;
 };
 
-function CoreList({ clientId, byId, list, label, siteServices }: {
-  clientId: string; byId: Map<string, Keyword>; list: CoreListRow; label: string; siteServices: string[] | null;
+function CoreList({ clientId, byId, list, label, siteServices, prior }: {
+  clientId: string; byId: Map<string, Keyword>; list: CoreListRow; label: string; siteServices: string[] | null; prior?: CoreListRow | null;
 }) {
   const ks = list.keyword_ids.map((id) => byId.get(id)).filter((k): k is Keyword => !!k);
   const noIntent = ks.filter((k) => !k.intent).length;
   const valid = ks.filter(
     (k) => k.is_active && !!k.intent && (siteServices === null || (!!k.service_id && siteServices.includes(k.service_id))),
   ).length;
-  const complete = valid === CORE_LIST_SIZE && list.keyword_ids.length === CORE_LIST_SIZE;
+  const complete = coreListReviewable(list.keyword_ids, valid, list.status === "approved" ? list.keyword_ids : prior?.keyword_ids);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge variant={list.status === "approved" ? "default" : "secondary"}>{label} v{list.version}</Badge>
         <span className={complete ? undefined : "text-amber-700"}>
-          {valid} of {CORE_LIST_SIZE} valid{list.keyword_ids.length !== valid ? ` (${list.keyword_ids.length} listed)` : ""}
+          {valid} of {list.keyword_ids.length} valid · {Math.min(list.keyword_ids.length, CORE_LIST_MIN)} baseline{list.keyword_ids.length > CORE_LIST_MIN ? ` + ${list.keyword_ids.length - CORE_LIST_MIN} growth` : ""}
         </span>
         {noIntent > 0 && <span className="text-amber-700">{noIntent} without an intent (not usable until set)</span>}
         <span className="text-xs text-muted-foreground">
@@ -57,8 +55,8 @@ function CoreList({ clientId, byId, list, label, siteServices }: {
         )}
         {list.status === "proposed" && !complete && (
           <span className="self-center text-xs text-muted-foreground">
-            A list is approved with exactly {CORE_LIST_SIZE} valid keywords (active, intent set
-            {siteServices === null ? "" : ", a service of this site"}). This one stays a proposal.
+            A list is approved with {CORE_LIST_MIN}–{CORE_LIST_MAX} valid keywords (active, intent set
+            {siteServices === null ? "" : ", a service of this site"}). Growth must keep the preceding approved list in order. This one stays a proposal.
           </span>
         )}
         <form action={reviewCoreKeywordList.bind(null, clientId, list.id, list.version, "withdraw")}>
@@ -83,7 +81,7 @@ export async function CoreKeywordListCard({ clientId, keywords }: { clientId: st
       .from("core_keyword_lists")
       .select("id, version, status, keyword_ids, source_ref, proposed_at, approved_at, brand_workspace_id")
       .eq("client_id", clientId)
-      .in("status", ["approved", "proposed"])
+      .in("status", ["approved", "proposed", "superseded"])
       .order("version", { ascending: false }),
     supabase.from("client_brand_workspaces").select("id, name, service_ids").eq("client_id", clientId).order("name"),
   ]);
@@ -99,18 +97,19 @@ export async function CoreKeywordListCard({ clientId, keywords }: { clientId: st
       <CardContent className="space-y-6">
         <p className="text-sm text-muted-foreground">
           Every weekly blog, Facebook and Business Profile draft must use a keyword from its site&apos;s approved list, or a
-          long-tail keyword linked to one. Without an approved list of {CORE_LIST_SIZE}, nothing is drafted for that site,
-          by the weekly queue or by hand.
+          long-tail keyword linked to one. Without an approved list of {CORE_LIST_MIN}–{CORE_LIST_MAX} valid terms, nothing is drafted for that site,
+          by the weekly queue or by hand. Expansion preserves the existing ordered baseline and does not enroll new rank tracking.
         </p>
         {programs.map((program) => {
           const mine = (lists ?? []).filter((l) => (l.brand_workspace_id ?? null) === program.id);
           const approved = mine.find((l) => l.status === "approved") ?? null;
-          const proposal = mine.find((l) => l.status === "proposed" && (!approved || l.version > approved.version)) ?? null;
+          const prior = mine.find((l) => l.approved_at !== null) ?? null;
+          const proposal = mine.find((l) => l.status === "proposed" && (!prior || l.version > prior.version)) ?? null;
           return (
             <div key={program.id ?? "client"} className="space-y-3">
               {program.name && <h3 className="text-sm font-semibold">{program.name}</h3>}
               {approved ? <CoreList clientId={clientId} byId={byId} list={approved} label="Approved" siteServices={program.services} /> : <p className="text-sm">No approved list.</p>}
-              {proposal && <CoreList clientId={clientId} byId={byId} list={proposal} label="Proposed" siteServices={program.services} />}
+              {proposal && <CoreList clientId={clientId} byId={byId} list={proposal} label="Proposed" siteServices={program.services} prior={prior} />}
             </div>
           );
         })}
