@@ -80,7 +80,7 @@ export default async function PortalOverviewPage() {
 
   return (
     <div className="space-y-8">
-      <div>
+      <div className="game-heading-panel">
         <h1 className="page-title kicker mb-1">{client?.name}</h1>
         <p className="text-sm text-muted-foreground">
           Your marketing at a glance

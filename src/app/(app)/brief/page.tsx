@@ -141,7 +141,7 @@ export default async function BriefPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-baseline gap-3 flex-wrap">
+      <div className="game-heading-panel flex items-baseline gap-3 flex-wrap">
         <h1 className="page-title kicker">Brief</h1>
         <span className="text-sm text-muted-foreground">
           {decisionCount} need a decision · {dueNow.length} due · {reviews?.length ?? 0} to review or send ·{" "}

@@ -22,14 +22,14 @@ export default async function ClientInquiriesPage({
   const basePath = `/clients/${clientId}/inquiries`;
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="game-heading-panel flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-lg font-semibold text-navy-900">Inquiries</h2>
           <span className="rounded-full border px-2.5 py-0.5 text-xs">{settings?.enabled ? "CRM Lite on" : "CRM Lite off"}</span>
           {settings?.portal_enabled && <span className="rounded-full border px-2.5 py-0.5 text-xs">Client portal access on</span>}
           <span className="rounded-full border px-2.5 py-0.5 text-xs">SMS alerts {settings?.sms_alerts_enabled ? "on" : "off"}</span>
         </div>
-        <Link href={`${basePath}/settings`} className="text-sm font-medium text-royal-700 hover:underline">Setup &amp; alerts</Link>
+        <Link href={`${basePath}/settings`} className="game-action">Setup &amp; alerts</Link>
       </div>
       {!settings?.enabled && rows.length === 0 ? (
         <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">

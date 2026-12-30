@@ -36,9 +36,9 @@ export default async function SalesProspectPage({params,searchParams}:{
   const source={href:p.website_url, label:"Website"};
   return <div className="space-y-5" data-wide-page>
     <Link href="/sales" className="text-sm font-medium text-muted-foreground hover:underline">← Compass Sales</Link>
-    <header className="surface space-y-3 p-5 sm:p-6">
+    <header className="game-hero game-prospect-hero space-y-3">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>Scout research record</span><span>·</span><span>Revision {p.revision}</span></div>
-      <h1 className="break-words page-title">{p.name}</h1>
+      <h1 className="break-words">{p.name}</h1>
       <p className="break-words text-sm text-muted-foreground">{p.industry} · {p.city}, {p.state}</p>
       <div className="flex flex-wrap gap-2">
         <span className={"rounded-xl border px-4 py-2 text-sm font-bold "+salesStageColors[p.stage]}>{salesStageNames[p.stage]}</span>

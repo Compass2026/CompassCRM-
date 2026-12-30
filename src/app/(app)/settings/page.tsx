@@ -122,7 +122,7 @@ export default async function SettingsPage({
 
   return (
     <div className="space-y-6">
-      <h1 className="page-title kicker">Settings</h1>
+      <header className="game-heading-panel"><h1 className="page-title kicker">Settings</h1></header>
       <p className="text-sm text-muted-foreground">
         Pipeline, stage, and task templates (seeded from the Compass process
         spec). Template editing lands with the Trackers phase — changes for now

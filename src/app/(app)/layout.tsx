@@ -116,7 +116,7 @@ export default async function AppLayout({
           <CompassWorkspaceSwitcher executiveOrigin={EXECUTIVE_WORKSPACE_ORIGIN} />
         </div>
       )}
-      <main className="mx-auto max-w-(--shell-max) px-4 py-6 sm:py-8">{children}</main>
+      <main className="game-work-area mx-auto max-w-(--shell-max) px-4 py-6 sm:py-8">{children}</main>
       <Suspense fallback={null}><ActionFeedback /></Suspense>
     </div>
   );
