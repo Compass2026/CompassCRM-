@@ -38,14 +38,14 @@ export async function loadKeywordReport(db: SupabaseClient<Database>, clientId: 
     console.error(JSON.stringify({ keyword_report_read_failed: { what, client_id: clientId, code: error?.code ?? "unknown", message: error?.message ?? "" } }));
     return { error: `${what} could not be loaded (${error?.code ?? "unknown"}). Please retry.` as string, data: null };
   };
-  const { data: client, error: clientError } = await db.from("clients").select("id,name,website_url,city,state,gsc_property,ga4_property").eq("id", clientId).maybeSingle();
+  const { data: client, error: clientError } = await db.from("clients").select("id,name,dba,website_url,city,state,gsc_property,ga4_property").eq("id", clientId).maybeSingle();
   if (clientError) return fail("Client", clientError);
   if (!client) return { error: "not_found", data: null };
 
   const c = { count: "exact" as const };
   const [sites, brands, gbpBindings] = await Promise.all([
-    readAll<{ url: string | null }>((f, t) => db.from("sites").select("url", c).eq("client_id", clientId).order("created_at").order("id").range(f, t)),
-    readAll<{ id: string }>((f, t) => db.from("client_brand_workspaces").select("id", c).eq("client_id", clientId).order("id").range(f, t)),
+    readAll<{ id: string; url: string | null }>((f, t) => db.from("sites").select("id,url", c).eq("client_id", clientId).order("created_at").order("id").range(f, t)),
+    readAll<{ id: string; name: string; website_url: string | null; blog_site_id: string | null; service_ids: string[] | null }>((f, t) => db.from("client_brand_workspaces").select("id,name,website_url,blog_site_id,service_ids", c).eq("client_id", clientId).order("id").range(f, t)),
     readAll<{ publish_account_id: string | null; publish_page_id: string | null; external_account_id: string | null }>((f, t) => db.from("social_accounts").select("publish_account_id,publish_page_id,external_account_id", c).eq("client_id", clientId).eq("platform", "google_business").eq("publish_provider", "zernio").order("id").range(f, t)),
   ]);
   for (const [name, r] of [["Website records", sites], ["Brand workspaces", brands], ["Business Profile connection", gbpBindings]] as const) if (r.error) return fail(name, r.error);
@@ -53,20 +53,20 @@ export async function loadKeywordReport(db: SupabaseClient<Database>, clientId: 
 
   // keywords has two relationships to services (service_id, and
   // services.primary_keyword_id); the embed must name the one it means.
-  const kw = await readAll<{ id: string; keyword: string; city: string | null; intent: string | null; priority: string | null; is_money: boolean | null; target_url: string | null; services: unknown }>((f, t) => db.from("keywords")
-    .select("id,keyword,city,intent,priority,is_money,target_url,services!keywords_service_id_fkey(name,segment)", c)
+  const kw = await readAll<{ id: string; keyword: string; city: string | null; intent: string | null; priority: string | null; is_money: boolean | null; target_url: string | null; service_id: string | null; services: unknown }>((f, t) => db.from("keywords")
+    .select("id,keyword,city,intent,priority,is_money,target_url,service_id,services!keywords_service_id_fkey(name,segment)", c)
     .eq("client_id", clientId).eq("is_active", true).eq("is_tracked", true).order("priority").order("keyword").order("id").range(f, t), 2000);
   if (kw.error) return fail("Tracked keywords", kw.error);
   const keywords: ReportKeyword[] = kw.rows.map(k => {
     const s = (Array.isArray(k.services) ? k.services[0] : k.services) as { name: string; segment: string | null } | null;
-    return { id: k.id, keyword: k.keyword, city: k.city, intent: k.intent, priority: k.priority, is_money: k.is_money, target_url: k.target_url, service: s?.name ?? null, segment: s?.segment ?? null };
+    return { id: k.id, keyword: k.keyword, city: k.city, intent: k.intent, priority: k.priority, is_money: k.is_money, target_url: k.target_url, service_id:k.service_id, service: s?.name ?? null, segment: s?.segment ?? null };
   });
 
   const observations: RankObservation[] = [];
   for (let i = 0; i < keywords.length; i += 80) {
     const chunk = keywords.slice(i, i + 80).map(k => k.id);
     const r = await readAll<RankObservation>((f, t) => db.from("rank_snapshots")
-      .select("keyword_id,location_id,result_type,position,url_ranked,recorded_at,run_id", c)
+      .select("keyword_id,location_id,result_type,position,url_ranked,recorded_at,run_id,site_host", c)
       .in("keyword_id", chunk).eq("source", "dataforseo").order("recorded_at").order("id").range(f, t));
     if (r.error) return fail("Rank history", r.error);
     observations.push(...r.rows);
@@ -74,7 +74,7 @@ export async function loadKeywordReport(db: SupabaseClient<Database>, clientId: 
 
   const [runs, locations, gsc, ga4, gbp, inquiries, work, drafts, profiles, health] = await Promise.all([
     readAll<RankRun>((f, t) => db.from("rank_runs").select("id,status,started_at,completed_at,checks_count,error,triggered_by", c).eq("client_id", clientId).order("started_at").order("id").range(f, t)),
-    readAll<{ id: string; name: string; lat: number | null; lng: number | null }>((f, t) => db.from("locations").select("id,name,lat,lng", c).eq("client_id", clientId).order("id").range(f, t)),
+    readAll<{ id: string; name: string; city: string | null; state: string | null; is_active: boolean; lat: number | null; lng: number | null }>((f, t) => db.from("locations").select("id,name,city,state,is_active,lat,lng", c).eq("client_id", clientId).order("id").range(f, t)),
     readAll<{ property: string; period: string; period_end: string; created_at: string; data: unknown }>((f, t) => db.from("gsc_performance_imports").select("property,period,period_end,created_at,data", c).eq("client_id", clientId).order("period").order("id").range(f, t)),
     readAll<{ property: string; period: string; period_end: string; created_at: string; data: unknown }>((f, t) => db.from("ga4_performance_imports").select("property,period,period_end,created_at,data", c).eq("client_id", clientId).order("period").order("id").range(f, t)),
     readAll<GbpImport>((f, t) => db.from("gbp_performance_imports").select("account_id,location_id,period,period_end,created_at,data", c).eq("client_id", clientId).order("period").order("id").range(f, t)),
@@ -108,6 +108,7 @@ export async function loadKeywordReport(db: SupabaseClient<Database>, clientId: 
     error: null,
     data: {
       client, scope, keywords, observations,
+      rankClient: { name:client.name, dba:client.dba, website_url:client.website_url, sites:sites.rows!, client_brand_workspaces:brands.rows! },
       runs: runs.rows!, locations: locations.rows!,
       gsc: gsc.rows!, ga4: ga4.rows!, gbp: gbp.rows!,
       inquiries: inquiries.rows!.map(i => ({ submitted_at: i.submitted_at, service_type: i.service_type, page_url: i.page_url, source: ((Array.isArray(i.inquiry_sources) ? i.inquiry_sources[0] : i.inquiry_sources) as { label: string } | null)?.label ?? null })) as InquiryRow[],

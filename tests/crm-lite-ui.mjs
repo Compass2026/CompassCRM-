@@ -212,6 +212,127 @@ try {
   const team = await (await contextFor(browser, TEAM)).newPage();
   const errors = [];
   team.on("pageerror", (e) => errors.push(e.message));
+
+  // Visual-only family pass against the same isolated real DB and role.
+  const familyRoutes=[
+    ["/clients","clients",".game-heading-panel"],
+    ["/tasks","tasks",".game-heading-panel"],
+    ["/review","review",".game-heading-panel"],
+    ["/production","production",".game-heading-panel"],
+    ["/brief","brief",".game-heading-panel"],
+    ["/settings/password","settings-password",".game-heading-panel"],
+    ["/clients/"+CLIENT_A,"client-overview",".game-client-hero"],
+    ["/clients/"+CLIENT_A+"/inquiries","client-inquiries",".game-heading-panel"],
+    ["/clients/"+CLIENT_A+"/planner","client-planner",".game-heading-panel"],
+  ];
+  for(const [route,name,selector] of familyRoutes){
+    await team.setViewportSize({width:1280,height:900});
+    await team.goto(base+route,{waitUntil:"networkidle"});
+    await team.locator("main.game-work-area").waitFor();
+    await team.locator(selector).first().waitFor({timeout:30000});
+    await shot(team,"gamify-family-"+name+"-desktop");
+    await team.setViewportSize({width:390,height:844});
+    assert.ok(await team.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),name+" mobile layout fits viewport");
+    await shot(team,"gamify-family-"+name+"-mobile");
+  }
+  await team.setViewportSize({width:1280,height:900});
+
+
+  // Agency organic index fixtures exercise only the isolated local database.
+  sql(`insert into rank_runs (id,client_id,status,triggered_by,started_at,completed_at,checks_count) values
+    ('00000000-0000-4000-e001-000000000001','${CLIENT_A}','complete','cron',now()-interval '7 days',now()-interval '7 days',1),
+    ('00000000-0000-4000-e001-000000000002','${CLIENT_A}','complete','cron',now(),now(),1),
+    ('00000000-0000-4000-e001-000000000003','${CLIENT_B}','complete','cron',now(),now(),1);
+    update rank_snapshots set site_host='a.example.test', run_id=case when position=9 then '00000000-0000-4000-e001-000000000001'::uuid else '00000000-0000-4000-e001-000000000002'::uuid end
+    where keyword_id='00000000-0000-4000-d000-00000000000a' and source='dataforseo';
+    insert into keywords (id,client_id,keyword,is_active,is_tracked) values ('00000000-0000-4000-d001-000000000001','${CLIENT_B}','b absent fixture',true,true);
+    insert into rank_snapshots(keyword_id,location_id,result_type,position,recorded_at,source,run_id,site_host) values
+    ('00000000-0000-4000-d001-000000000001','00000000-0000-4000-c000-00000000000b','organic',null,now(),'dataforseo','00000000-0000-4000-e001-000000000003','b.example.test');
+    insert into keywords(client_id,keyword,is_active,is_tracked)
+    select '${CLIENT_B}', 'z fixture unmeasured '||lpad(n::text,2,'0'), true,true from generate_series(1,26) n;`);
+  const rankURL=base+"/organic-rankings";
+  await team.goto(rankURL,{waitUntil:"networkidle"});
+  async function assertRankHeadingContrast() {
+    const contrast=await team.getByRole("heading",{name:"Organic keyword rankings",exact:true}).evaluate(h=>{
+      const l=(s)=>{const rgb=s.match(/[\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722};
+      const fg=l(getComputedStyle(h).color),bg=l(getComputedStyle(h.parentElement).backgroundColor);
+      return {ratio:(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05),fg:getComputedStyle(h).color};
+    });
+    assert.equal(contrast.fg,"rgb(255, 255, 255)","explicit white heading");
+    assert.ok(contrast.ratio>=4.5,"heading contrast "+contrast.ratio);
+  }
+  const ranking=team.getByRole("table",{name:"Agency organic rankings table"});
+  await assertRankHeadingContrast();
+  await ranking.waitFor();
+  assert.equal(await ranking.getByRole("rowheader").count(),25);
+  assert.match(await ranking.innerText(),/a plumber[\s\S]*a.example.test[\s\S]*#5[\s\S]*#9[\s\S]*Up 4/);
+  assert.match(await ranking.innerText(),/b absent fixture[\s\S]*Not found \(top 100\)/);
+  assert.match(await ranking.innerText(),/z fixture unmeasured[\s\S]*Not measured/);
+  await team.getByRole("link",{name:"Next page"}).click();
+  await team.waitForURL(/page=2/);
+  assert.equal(await ranking.getByRole("rowheader").count(),4);
+  await team.goto(rankURL,{waitUntil:"networkidle"});
+  await team.getByLabel("Client",{exact:true}).selectOption(CLIENT_A);
+  await team.getByRole("button",{name:"Search",exact:true}).click();
+  await team.waitForURL(/client=/);
+  assert.equal(await ranking.getByRole("rowheader").count(),1);
+  assert.match(await ranking.innerText(),/a plumber/);
+  await team.goto(rankURL,{waitUntil:"networkidle"});
+  await team.getByLabel("Website",{exact:true}).selectOption("b.example.test");
+  await team.getByLabel("Keyword search",{exact:true}).fill("absent");
+  await team.getByRole("button",{name:"Search",exact:true}).click();
+  await team.waitForURL(/q=absent/);
+  assert.equal(await ranking.getByRole("rowheader").count(),1);
+  assert.match(await ranking.innerText(),/b absent fixture/);
+  await team.getByRole("link",{name:"Summit Electric"}).waitFor();
+  await team.setViewportSize({width:390,height:844});
+  await assertRankHeadingContrast();
+  const mobileCards=team.getByRole("list",{name:"Mobile organic ranking cards"});
+  await mobileCards.waitFor();
+  assert.equal(await ranking.count(),0,"desktop table is hidden on a phone");
+  assert.equal(await mobileCards.getByRole("listitem").count(),1);
+  assert.match(await mobileCards.innerText(),/b absent fixture[\s\S]*Not found \(top 100\)/);
+  await mobileCards.getByRole("link",{name:"Open Summit Electric report"}).waitFor();
+  assert.ok(await team.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),"rankings mobile page stays within viewport");
+  await shot(team,"agency-organic-rank-filter-mobile");
+  await team.goto(rankURL,{waitUntil:"networkidle"});
+  await assertRankHeadingContrast();
+  assert.equal(await mobileCards.getByRole("listitem").count(),25);
+  const rankedCard=mobileCards.getByRole("listitem").filter({has:team.getByRole("heading",{name:"a plumber",exact:true})});
+  const currentRank=rankedCard.locator("[data-rank-value]");
+  assert.equal(await currentRank.innerText(),"#5");
+  const rankBadgeBox=await currentRank.boundingBox();
+  assert.ok(rankBadgeBox&&rankBadgeBox.x>=0&&rankBadgeBox.x+rankBadgeBox.width<=390,"latest rank fits without horizontal scrolling");
+  assert.match(await rankedCard.innerText(),/A home[\s\S]*#9[\s\S]*Up 4/);
+  assert.match(await mobileCards.innerText(),/z fixture unmeasured[\s\S]*Not measured/);
+  if(shots)await rankedCard.screenshot({path:`${shots}/agency-organic-rank-ranked-mobile.png`});
+  await team.setViewportSize({width:1280,height:900});
+  await team.goto(rankURL,{waitUntil:"networkidle"});
+  await assertRankHeadingContrast();
+  assert.equal(await mobileCards.count(),0,"mobile cards are hidden on desktop");
+  await shot(team,"agency-organic-rank-desktop");
+  // Role checks use ordinary synthetic sessions; no bypass or copied session.
+  for (const u of [PORTAL_A,PORTAL_B]){
+    const deny=await contextFor(browser,u);
+    const p=await deny.newPage();
+    await p.goto(rankURL,{waitUntil:"networkidle"});
+    assert.ok(!p.url().includes("/organic-rankings"));
+    assert.equal(await p.getByRole("table",{name:"Agency organic rankings table"}).count(),0);
+    await deny.close();
+  }
+  const guest=await browser.newContext();const gp=await guest.newPage();
+  await gp.goto(rankURL,{waitUntil:"networkidle"});
+  assert.ok(gp.url().includes("/login"));
+  assert.equal(await gp.getByRole("table",{name:"Agency organic rankings table"}).count(),0);
+  await guest.close();
+  sql(`update team_members set role='member' where auth_user_id='${TEAM.id}'`);
+  try{
+    await team.goto(rankURL,{waitUntil:"networkidle"});
+    assert.ok(!team.url().includes("/organic-rankings"));
+    assert.equal(await ranking.count(),0);
+    assert.equal(await team.getByRole("link",{name:"Organic Rankings",exact:true}).count(),0);
+  }finally{sql(`update team_members set role='admin' where auth_user_id='${TEAM.id}'`)}
+
   const root = `${base}/clients/${CLIENT_A}/inquiries`;
 
   await team.goto(root, { waitUntil: "networkidle" });
@@ -260,6 +381,12 @@ try {
   portal.on("pageerror", (e) => errors.push(e.message));
   await portal.goto(`${base}/portal`, { waitUntil: "networkidle" });
   assert.equal(await portal.getByRole("navigation",{name:"Compass workspaces"}).count(),0,"legacy full-access customer has no agency switcher");
+  await portal.locator(".game-reporting-portal-header").waitFor();
+  assert.ok(await portal.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),"reporting portal mobile layout fits viewport");
+  await shot(portal,"gamify-family-reporting-portal-mobile");
+  await portal.setViewportSize({width:1280,height:900});
+  await shot(portal,"gamify-family-reporting-portal-desktop");
+  await portal.setViewportSize({width:390,height:844});
   await portal.getByRole("link", { name: "Inquiries" }).click();
   await portal.waitForURL(/\/portal\/inquiries$/);
   assert.equal(await portal.locator("[data-inquiry-list] li").count(), 3);
@@ -290,6 +417,7 @@ try {
   await portal.goto(`${base}/portal`, { waitUntil: "networkidle" });
   assert.match(portal.url(), /\/portal\/inquiries$/);
   await portal.locator("[data-client-workspace]").waitFor();
+  assert.equal(await portal.locator(".game-reporting-portal-header").count(),0,"legacy leads-only workspace unchanged");
   for (const path of ["growth", "backlinks", "rankings", "search", "work-log", "reports", "billing"]) {
     await portal.goto(`${base}/portal/${path}`, { waitUntil: "networkidle" });
     assert.match(portal.url(), /\/portal\/inquiries$/, `blocked ${path}`);

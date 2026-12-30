@@ -126,6 +126,25 @@ const lostStates=last=>{
   return orderedPipelineStages.map((_,n)=>n<i?"complete":n===i?"last-reached":"not-reached");
 };
 
+// Visual contract is evaluated on the real authenticated isolated UI, not
+// source-only styling. Screen captures contain fictional test data only.
+async function verifyGameView(page,view,{capture=false}={}){
+  const hero=page.locator('[data-game-view="'+view+'"]');
+  await hero.waitFor();
+  assert.equal(await page.locator(".compass-game-shell").count(),1,"agency-only theme is scoped");
+  assert.equal(await hero.evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(16, 43, 78)","shared navy hero");
+  assert.equal(await hero.locator("h1").evaluate(node=>getComputedStyle(node).color),"rgb(255, 255, 255)","hero title high contrast");
+  assert.ok(await hero.locator("h1").evaluate(node=>parseFloat(getComputedStyle(node).fontSize)>=32&&Number(getComputedStyle(node).fontWeight)>=800),"large bold title");
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"theme has no horizontal page overflow");
+  const actions=hero.locator(".game-action");
+  if(await actions.count()){
+    assert.ok(await actions.evaluateAll(nodes=>nodes.every(n=>n.getBoundingClientRect().height>=44)),"primary actions meet 44px target");
+  }
+  const count=page.locator(".game-stat-value,.game-stage-number");
+  assert.ok(await count.count()>0,"real count surface present");
+  assert.ok(await count.evaluateAll(nodes=>nodes.every(n=>parseFloat(getComputedStyle(n).fontSize)>=28)),"real counts have visual emphasis");
+  if(capture&&SHOTS) await page.screenshot({path:SHOTS+"/game-"+view+"-"+page.viewportSize().width+".png",fullPage:true});
+}
 let browser;
 try {
   for (let i=0;i<120;i++) {
@@ -140,6 +159,10 @@ try {
   await page.goto(base+"/sales",{waitUntil:"networkidle"});
   await page.getByRole("heading",{name:"Compass Sales",exact:true}).waitFor();
   assert.ok(await page.getByRole("link",{name:"Sales",exact:true}).isVisible());
+  await verifyGameView(page,"sales",{capture:true});
+  await page.setViewportSize({width:390,height:844});
+  await verifyGameView(page,"sales",{capture:true});
+  await page.setViewportSize({width:1280,height:900});
   // Internal three-app switcher: real signed-in admin, local route clicks,
   // mock external navigation so CI never sends data to the real Executive OS.
   const switcher=page.getByRole("navigation",{name:"Compass workspaces"});
@@ -170,11 +193,16 @@ try {
     assert.ok(await switcher.getByRole("link").evaluateAll(nodes=>nodes.every(n=>n.getBoundingClientRect().height>=44)),"touch targets at least 44px");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"page does not overflow");
     if(SHOTS) await switcher.screenshot({path:SHOTS+"/workspace-switcher-"+size.width+".png"});
+    await verifyGameView(page,"connect",{capture:true});
   }
   await page.setViewportSize({width:1280,height:900});
   await crmLink.click();
   await page.waitForURL(url=>url.pathname==="/");
   await page.getByRole("heading",{name:"Dashboard",exact:true}).waitFor();
+  await verifyGameView(page,"dashboard",{capture:true});
+  await page.setViewportSize({width:390,height:844});
+  await verifyGameView(page,"dashboard",{capture:true});
+  await page.setViewportSize({width:1280,height:900});
   assert.equal(await crmLink.getAttribute("aria-current"),"page");
   let executiveRequests=0;
   await ctx.route("https://executive.compassmarketing.ai/**",async route=>{
@@ -228,6 +256,7 @@ try {
     await anonymous.goto(base+"/connect-agency",{waitUntil:"networkidle"});
     assert.ok(!new URL(anonymous.url()).pathname.startsWith("/connect-agency"));
     assert.equal(await anonymous.getByRole("navigation",{name:"Compass workspaces"}).count(),0);
+    assert.equal(await anonymous.locator(".compass-game-shell").count(),0,"auth screen is not themed as an agency shell");
     assert.equal(await anonymous.getByRole("link",{name:"Command",exact:true}).count(),0);
   } finally { await noSession.close(); }
   await page.getByRole("link",{name:"Sales",exact:true}).click();

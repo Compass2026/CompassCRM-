@@ -51,7 +51,7 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
 
   return (
     <div className="space-y-6" data-production>
-      <div className="surface space-y-3 p-4">
+      <div className="game-heading-panel space-y-3">
         <h1 className="text-base font-semibold">Production</h1>
         <WeekNav basePath="/production" week={week} />
         <p className="text-xs text-muted-foreground">
@@ -63,6 +63,9 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
         </p>
       </div>
 
+      <section aria-label="Production summary" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {[["Managed clients",n,"teal"],["Waiting review",inReview,"warn"],["Blocked",blocked,"alert"]].map(([label,value,tone])=><div key={label} className="game-stat" data-game-tone={tone}><p className="game-stat-label">{label}</p><p className="game-stat-value">{value}</p></div>)}
+      </section>
       <div className="surface overflow-x-auto" data-overflow-ok>
         <table className="w-full min-w-[640px] text-sm">
           <thead>

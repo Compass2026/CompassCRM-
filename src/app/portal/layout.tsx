@@ -56,8 +56,8 @@ export default async function PortalLayout({
   const { data: crmLite } = await supabase.from("portal_crm_lite").select("client_id").maybeSingle();
 
   return (
-    <div className="min-h-screen">
-      <header className="bg-navy-900 text-cream">
+    <div className="compass-game-shell min-h-screen">
+      <header className="game-reporting-portal-header bg-navy-900 text-cream">
         <div className="mx-auto max-w-5xl px-4 flex h-14 items-center gap-6">
           <div className="flex items-center gap-2 font-heading font-semibold tracking-tight text-white">
             <svg
@@ -96,7 +96,7 @@ export default async function PortalLayout({
         </div>
         <div className="h-0.5 bg-gradient-to-r from-orange-600 via-orange-500 to-orange-400" />
       </header>
-      <main className="mx-auto max-w-5xl px-4 py-8">{children}</main>
+      <main className="game-work-area mx-auto max-w-5xl px-4 py-8">{children}</main>
       <footer className="mx-auto max-w-5xl px-4 pb-8 text-xs text-muted-foreground">
         Questions about anything here? Reply to your last email from Compass and
         we&apos;ll walk you through it.

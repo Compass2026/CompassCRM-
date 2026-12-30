@@ -7,7 +7,7 @@ export default function PasswordPage() {
   return (
     <div className="max-w-xl space-y-6">
       <Link href="/settings" className="text-sm text-muted-foreground underline">Back to settings</Link>
-      <h1 className="page-title kicker">Change password</h1>
+      <header className="game-heading-panel"><h1 className="page-title kicker">Change password</h1></header>
       <Card>
         <CardHeader>
           <CardTitle>Set your sign-in password</CardTitle>

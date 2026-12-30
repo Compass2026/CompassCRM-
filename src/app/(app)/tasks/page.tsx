@@ -71,10 +71,10 @@ export default async function TasksPage({
 
   return (
     <div className="space-y-4">
-      <h1 className="page-title kicker">Tasks</h1>
+      <header className="game-heading-panel"><h1 className="page-title kicker">Tasks</h1></header>
 
       <details className="surface p-4 group">
-        <summary className="flex cursor-pointer list-none items-center gap-2.5 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2.5 text-base font-bold [&::-webkit-details-marker]:hidden">
           <span aria-hidden="true" className="grid size-6 place-items-center rounded-full bg-orange-100 text-base leading-none text-orange-600 transition-transform group-open:rotate-45">+</span>
           New task
         </summary>

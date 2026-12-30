@@ -224,7 +224,19 @@ jobs:
           tar -xJf /tmp/postgrest.tar.xz -C /tmp
           sudo install /tmp/postgrest /usr/local/bin/postgrest
       - name: Verify portal scopes, direct routes, and clean workspace preview
-        run: CHROME_PATH=/usr/bin/google-chrome npm run test:crm-lite-ui
+        run: CHROME_PATH=/usr/bin/google-chrome SCREENSHOTS=docs/screenshots/combined-suite-review npm run test:crm-lite-ui
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: gamified-route-families-fictional-screenshots
+          path: docs/screenshots/combined-suite-review/gamify-family-*.png
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: agency-organic-index-fictional-screenshots
+          path: docs/screenshots/combined-suite-review/agency-organic-rank-*.png
+          if-no-files-found: error
 
   compass-sales-ui:
     runs-on: ubuntu-latest

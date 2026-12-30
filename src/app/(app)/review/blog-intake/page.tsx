@@ -40,7 +40,7 @@ export default async function ArticleIntake({ searchParams }: {
   const linked = items.filter(i => i.draft).length;
   const ready = items.filter(i => !i.draft && !i.problem).length;
   return <main className="mx-auto max-w-5xl space-y-5 pb-12">
-    <header>
+    <header className="game-heading-panel">
       <p className="text-xs font-semibold tracking-wide text-muted-foreground">{batch} · ADMIN</p>
       <h1 className="text-2xl font-semibold">Blog draft intake</h1>
       <p className="my-2 text-sm">Existing editor drafts stay unchanged. New drafts have no plan date, writing job or publication request. Check evidence, images and editorial holds before review.</p>
