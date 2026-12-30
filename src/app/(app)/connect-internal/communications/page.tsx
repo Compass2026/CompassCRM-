@@ -42,7 +42,7 @@ export default async function PhoneWorkspace({searchParams}:{searchParams:Promis
     {!c?.blocked&&<form action={recordWrittenConsent.bind(null,value.bindingId!,number,crypto.randomUUID())} className="space-y-2 mt-3">
      <label className="block">Written permission timestamp (ISO 8601 including time zone)<input className={field} required name="writtenAt" placeholder="2026-12-30T12:00:00-06:00"/></label>
      <label className="block">Secure evidence reference (not a credential)<input className={field} required name="ref" maxLength={500}/></label>
-     <label className="block"><input type="checkbox" value="yes" name="confirm" required/> I verified this person's written permission for these Compass service communications.</label>
+     <label className="block"><input type="checkbox" value="yes" name="confirm" required/> I verified this person&apos;s written permission for these Compass service communications.</label>
      <button className="game-action">Record written consent</button></form>}
     {c?.written&&!c.blocked&&<form action={approveServiceReply.bind(null,value.bindingId!,number,crypto.randomUUID())} className="space-y-2 mt-3">
      <label className="block">Exact service reply (no promotions)<textarea className={field} name="body" required maxLength={1600} rows={3}/></label>
