@@ -62,7 +62,7 @@ export default async function SettingsPage({
       supabase.from("app_settings").select("value").eq("key", "publisher").maybeSingle(),
       supabase
         .from("clients")
-        .select("id, name, gbp_location")
+        .select("id, name, gbp_location").neq("service_scope","internal")
         .order("name"),
     ]);
   const publisher = parsePublisherSettings(publisherRow?.value);

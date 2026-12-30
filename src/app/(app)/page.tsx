@@ -37,7 +37,7 @@ export default async function DashboardPage() {
       .select(
         "id, name, status, client_pipelines(id, status, pipelines(name, key, is_recurring), client_stages(status))"
       )
-      .order("name"),
+      .neq("service_scope","internal").order("name"),
     supabase
       .from("client_stages")
       .select(

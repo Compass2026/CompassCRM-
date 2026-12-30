@@ -29,7 +29,7 @@ export default async function ClientsPage() {
     .select(
       "id, name, status, website_url, service_area, plans(billing_packages(name)), client_pipelines(status, pipelines(name, is_recurring))"
     )
-    .order("name");
+    .neq("service_scope","internal").order("name");
 
   return (
     <div className="space-y-4">
