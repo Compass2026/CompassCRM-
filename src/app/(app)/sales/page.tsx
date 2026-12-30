@@ -39,7 +39,7 @@ export default async function CompassSalesPage({searchParams}:{
         </div>
         <div className="flex flex-wrap gap-2"><Link href="/connect-agency" className="game-action game-action-dark">Compass Connect</Link><Link href="/sales/import" className="game-action game-action-ghost">Import batch</Link><Link href="/sales/new" className="game-action game-action-primary">New prospect</Link></div>
       </div>
-      <p className="mt-4 text-xs text-slate-300">Research target: 10–20 per weekday · qualify at 80+ with conflicts checked · approval before outreach</p>
+      <p className="mt-4 text-xs text-slate-300">Research target: 30–35 per weekday · 15 Wichita + 15 western St. Louis, up to 5 additional · qualify at 80+ with conflicts checked · approval before outreach</p>
     </section>
     {added>0 && <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800">Added {added} discovered prospects. No outreach was sent.</p>}
     <section className="game-section space-y-4">
