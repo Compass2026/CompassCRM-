@@ -1,0 +1,7 @@
+# Combined suite review (draft only)
+
+Main base 3552ddedc5e9f1afd2b11f51d3ed7a4317df453f verified current and unchanged at preparation. Approved visual scope: #298 c28b065bc816e47679d58cff0b013bd9990cbee1 then #302 d444a11c1ecdaacd713a0668a79c3cae2a54b146; agency read-only organic keyword lookup: #300 b6a631157972d5dcf1a54718ea04cc1e0fc7f1d7 then #301 51e61446d4eb72aaa3b5633e1611968a21b51393. These branches are not merged or deployed. The full feature candidate #296 and fictional flagship #299 remain separate and absent from this release proposal.
+
+The combined tree uses exact source blobs for all 42 non-overlapping files from final reviewed chains. Only two overlapping test-infrastructure files reconciled: CRM workspace acceptance combines both exact fictional test sequences and existing baseline tests, workflow uploads only the two explicit fictional screenshot patterns. No migration, dependency, schema, data write, authentication/role, environment variable, provider, or production change. Existing three-app switcher destinations and canonical Sales retained. Agency admin-only central rank reads existing stored data; customer/portal access unchanged.
+
+Combined CI and independent Sentinel review must pass before a separate scoped release approval. Source changes only: visual styling and the existing read-only organic lookup extension. Legacy leads-only workspace, protected checkout/pay/sign/auth and full Connect provider features not included.

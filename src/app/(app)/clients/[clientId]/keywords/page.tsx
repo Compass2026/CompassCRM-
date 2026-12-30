@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import Link from "next/link";
 import {
   addDiscoveredKeywordAction,
   addKeywordAction,
@@ -212,6 +213,10 @@ export default async function KeywordsPage({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C1D5EA] bg-[#E8F2FF] p-4">
+        <div><h2 className="text-xl font-extrabold text-[#102B4E]">Find your organic rankings</h2><p className="text-sm text-slate-700">Search existing keyword, verified website, market and check date. No paid scan.</p></div>
+        <Link href={`/clients/${clientId}/growth/report#rank-lookup`} className="inline-flex min-h-12 items-center rounded-xl bg-[#C64B10] px-4 py-2 font-bold text-white">Search organic ranks →</Link>
+      </div>
       <div className="flex items-center gap-3 border rounded-md bg-card px-3 py-2 flex-wrap">
         {hasBrightLocal && (
           <form action={runSync}>

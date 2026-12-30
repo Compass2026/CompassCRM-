@@ -13,7 +13,7 @@ const fictional=()=>{
  const kw=(i,extra={})=>({id:`00000000-0000-4000-8000-0000000001${String(i).padStart(2,'0')}`,keyword:`fixture keyword ${i}`,city:null,intent:'commercial',priority:'p2',is_money:i===1,target_url:`${site}/services/${i}`,services:{name:'Fixture roofing',segment:'Roofing'},...extra});
  const keywords=[kw(1),kw(2),kw(3),kw(4,{services:null,target_url:`${site}/`})];
  const run=(id,d,status='complete',error='dataforseo · 4/4 answered',triggered_by='cron')=>({id,status,started_at:d,completed_at:d,checks_count:4,error,triggered_by});
- const o=(k,r,d,type,position,url)=>({id:`${k.id}-${r}-${type}`,keyword_id:k.id,location_id:'loc-home',result_type:type,position,url_ranked:url,recorded_at:d,run_id:r});
+ const o=(k,r,d,type,position,url)=>({id:`${k.id}-${r}-${type}`,keyword_id:k.id,location_id:'loc-home',result_type:type,position,url_ranked:url,recorded_at:d,run_id:r,site_host:"fixture-roofer.example.test"});
  const d1='2026-09-14T06:00:00Z',d2='2026-10-19T06:00:00Z';
  const snapshots=[
   o(keywords[0],'rm','2026-09-14T01:54:00Z','organic',30,`${site}/services/1`),
@@ -103,6 +103,22 @@ try{
  for(const h of ['Where things stand','What each number is based on','Tracked keywords, check by check','Each tracked keyword','Map rankings (separate from the website)','Search Console, Analytics and Business Profile','Captured website inquiries','Published work'])
   await page.getByRole('heading',{name:h,exact:true}).waitFor();
  if(!real){
+  const lookup=page.getByRole('table',{name:'Organic keyword lookup'});
+  await lookup.waitFor();
+  const find=page.getByRole('searchbox',{name:'Find keyword, website or market'});
+  await find.fill('fixture keyword 1');
+  assert.equal(await lookup.getByRole('rowheader').count(),1);
+  const found=lookup.getByRole('row').filter({has:page.getByRole('rowheader',{name:/fixture keyword 1/})});
+  assert.match(await found.innerText(),/#4[\s\S]*#12[\s\S]*Up 8/);
+  assert.match(await found.innerText(),/Town, MO[\s\S]*fixture-roofer.example.test/);
+  assert.match(await found.innerText(),/2026-10-19 06:00 UTC[\s\S]*2026-09-14 06:00 UTC/);
+  await find.fill('fixture keyword 3');
+  assert.match(await lookup.innerText(),/Not found \(top 100\)/);
+  await find.fill('not-matching');
+  assert.match(await lookup.innerText(),/No rows match/);
+  await page.getByRole('button',{name:'Clear search'}).click();
+  assert.equal(await lookup.getByRole('rowheader').count(),4);
+  await page.locator('#rank-lookup').screenshot({path:`${shots}/organic-lookup-fictional.png`});
   const table=page.getByRole('table',{name:'Tracked keyword ranking detail'});
   const row=n=>table.getByRole('row').filter({has:page.getByRole('rowheader',{name:new RegExp(`^fixture keyword ${n}(?!\\d)`)})});
   await row(1).getByText('Up 8',{exact:true}).waitFor();

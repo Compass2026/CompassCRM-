@@ -1,0 +1,9 @@
+# Organic keyword lookup — internal read-only draft
+
+Reuse client Keywords → existing Growth keyword report. Direct anchor /clients/{clientId}/growth/report#rank-lookup. Existing fully paginated team-only loader provides all stored DataForSEO results; additional fields are existing site/service/market/snapshot metadata only. No paid/rank provider requests, new storage, migrations or Core50 changes.
+
+Search by keyword, resolved client website or actual recorded market. Each row is one tracked keyword and one recorded location, previous observation at an earlier distinct time from the same market. Only own-host position (1-100) counts; not found requires an actual check whose stored site scope exactly matches; absent observation is Not measured; unresolved scope, third-party, duplicate, invalid and missing proof are Unverified. Do not substitute earlier ranks for newer unverified evidence.
+
+Movement requires two separate completed scheduled DataForSEO runs with the same exact site host and location. Historical device/depth/coordinates were not frozen, so comparability is inferred, explicitly not proved. Previous result may be shown but movement withheld if any condition fails. Client market names are drawn only from matching location records. Stale/partial/unknown status visible. Per-brand service ownership uses existing keywordSite resolver; unknown or sibling brand scope never counted. Existing single-site growth report and Core50 editing remain unchanged.
+
+Synthetic unit cases cover known ranking, entered/dropped/absent/unknown, no provider/market/host leakage, duplicates, failed runs, older verified row not substituted, and multi-brand ownership. Existing report browser fixture now exercises filtered rank lookup, date and comparison; GET-only, no paid calls. Deployment/activation not authorized.

@@ -29,21 +29,22 @@ export default async function ClientLayout({
   return (
     <div className="space-y-6">
       <div className="space-y-4">
+        <div className="game-hero game-client-hero space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/clients"
-          className="inline-flex text-xs font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
+          className="game-action game-action-ghost text-xs uppercase tracking-wider"
         >
           &larr; All clients
         </Link>
         {preview && (
           <Link href={`/workspace-preview/${client.id}`} prefetch={false}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-navy-800 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-royal-700">
+            className="game-action game-action-dark">
             View as client <span aria-hidden="true">→</span>
           </Link>
         )}
         </div>
-        <div className="flex items-center gap-4">
+        <div className="game-client-identity flex items-center gap-4">
           <span
             className="grid size-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-royal-500 to-navy-800 text-lg font-bold text-white shadow-[0_6px_16px_-6px_rgba(11,22,42,0.55)]"
             aria-hidden="true"
@@ -52,18 +53,18 @@ export default async function ClientLayout({
           </span>
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
-              <h1 className="page-title">{client.name}</h1>
+              <h1 className="break-words">{client.name}</h1>
               <Badge variant="outline" className={clientStatusStyles[client.status]}>
                 {client.status}
               </Badge>
               {client.service_scope === "map_tracking" && (
-                <Badge variant="outline" title="Map rankings only: no onboarding, content, reporting or billing services">
+                <Badge variant="outline" className="bg-blue-100 text-blue-900 border-blue-200" title="Map rankings only: no onboarding, content, reporting or billing services">
                   Map tracking only
                 </Badge>
               )}
             </div>
             {(client.dba || client.website_url) && (
-              <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-sm text-muted-foreground">
+              <div className="game-client-metadata flex items-center gap-x-3 gap-y-1 flex-wrap text-sm">
                 {client.dba && <span>dba {client.dba}</span>}
                 {client.website_url && (
                   <a
@@ -78,6 +79,7 @@ export default async function ClientLayout({
               </div>
             )}
           </div>
+        </div>
         </div>
         <ClientTabs clientId={client.id} citations={citationsEnabled()} />
       </div>
