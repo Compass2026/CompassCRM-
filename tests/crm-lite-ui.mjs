@@ -212,6 +212,31 @@ try {
   const team = await (await contextFor(browser, TEAM)).newPage();
   const errors = [];
   team.on("pageerror", (e) => errors.push(e.message));
+
+  // Visual-only family pass against the same isolated real DB and role.
+  const familyRoutes=[
+    ["/clients","clients",".game-heading-panel"],
+    ["/tasks","tasks",".game-heading-panel"],
+    ["/review","review",".game-heading-panel"],
+    ["/production","production",".game-heading-panel"],
+    ["/brief","brief",".game-heading-panel"],
+    ["/settings/password","settings-password",".game-heading-panel"],
+    ["/clients/"+CLIENT_A,"client-overview",".game-client-hero"],
+    ["/clients/"+CLIENT_A+"/inquiries","client-inquiries",".game-heading-panel"],
+    ["/clients/"+CLIENT_A+"/planner","client-planner",".game-heading-panel"],
+  ];
+  for(const [route,name,selector] of familyRoutes){
+    await team.setViewportSize({width:1280,height:900});
+    await team.goto(base+route,{waitUntil:"networkidle"});
+    await team.locator("main.game-work-area").waitFor();
+    await team.locator(selector).first().waitFor({timeout:30000});
+    await shot(team,"gamify-family-"+name+"-desktop");
+    await team.setViewportSize({width:390,height:844});
+    assert.ok(await team.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),name+" mobile layout fits viewport");
+    await shot(team,"gamify-family-"+name+"-mobile");
+  }
+  await team.setViewportSize({width:1280,height:900});
+
   const root = `${base}/clients/${CLIENT_A}/inquiries`;
 
   await team.goto(root, { waitUntil: "networkidle" });
@@ -260,6 +285,12 @@ try {
   portal.on("pageerror", (e) => errors.push(e.message));
   await portal.goto(`${base}/portal`, { waitUntil: "networkidle" });
   assert.equal(await portal.getByRole("navigation",{name:"Compass workspaces"}).count(),0,"legacy full-access customer has no agency switcher");
+  await portal.locator(".game-reporting-portal-header").waitFor();
+  assert.ok(await portal.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),"reporting portal mobile layout fits viewport");
+  await shot(portal,"gamify-family-reporting-portal-mobile");
+  await portal.setViewportSize({width:1280,height:900});
+  await shot(portal,"gamify-family-reporting-portal-desktop");
+  await portal.setViewportSize({width:390,height:844});
   await portal.getByRole("link", { name: "Inquiries" }).click();
   await portal.waitForURL(/\/portal\/inquiries$/);
   assert.equal(await portal.locator("[data-inquiry-list] li").count(), 3);
@@ -290,6 +321,7 @@ try {
   await portal.goto(`${base}/portal`, { waitUntil: "networkidle" });
   assert.match(portal.url(), /\/portal\/inquiries$/);
   await portal.locator("[data-client-workspace]").waitFor();
+  assert.equal(await portal.locator(".game-reporting-portal-header").count(),0,"legacy leads-only workspace unchanged");
   for (const path of ["growth", "backlinks", "rankings", "search", "work-log", "reports", "billing"]) {
     await portal.goto(`${base}/portal/${path}`, { waitUntil: "networkidle" });
     assert.match(portal.url(), /\/portal\/inquiries$/, `blocked ${path}`);

@@ -67,7 +67,7 @@ export default async function ReviewPage({
 
   return (
     <div className="space-y-6" data-review-queue>
-      <div className="space-y-1">
+      <div className="game-heading-panel space-y-2">
         <h1 className="text-xl font-semibold">Review</h1>
         <p className="max-w-3xl text-sm text-muted-foreground">
           Every Facebook and Business Profile post from review to delivery. <strong>Approve &amp; schedule</strong> approves

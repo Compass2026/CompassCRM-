@@ -70,7 +70,7 @@ export default async function GrowthStrategyPage({ params, searchParams }: {
   const performance = growth.error ? [] : strategyPerformance(growth.rows);
 
   return <div className="space-y-5" data-wide-page data-growth-strategy>
-    <section className="rounded-2xl bg-navy-900 p-5 text-white shadow-float sm:p-7">
+    <section className="game-hero">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-[.18em] text-orange-300">Compass Command · Navigator</p>

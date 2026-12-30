@@ -119,7 +119,7 @@ export function ControlCenterV2({data,reviews=null,brands=null}:{data:Operations
   const overview=useMemo(()=>buildFiveLayerOverview(data,clients.map(c=>c.id)),[data,clients]);
   const tabs:[Tab,string][]=[["overview","Five-layer overview"],["rollout","Agency rollout"],["attention","Action queue"],["freshness","Source freshness"],["delivery","Delivery & work"],["onboarding","Client onboarding"]];
   return <section className="space-y-5" data-control-center-v2>
-    <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-blue-950 to-blue-900 p-6 text-white shadow-lg sm:p-7">
+    <div className="game-hero overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[.2em] text-orange-300">Control Center · Phase 2</p>

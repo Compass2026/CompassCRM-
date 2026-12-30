@@ -1,6 +1,6 @@
 /* Compass Command visual language.
    Deliberately scoped: agency and explicitly synthetic review shells only.
-   Login, client portal, public payment/signing, print and BHG keep their styling. */
+   Login, legacy leads-only workspace, public payment/signing, print and BHG standalone keep their styling. Reporting portal opts in only at its authenticated layout. */
 .compass-game-shell {
   --game-navy: #102B4E;
   --game-ground: #E8F2FF;
@@ -273,3 +273,61 @@
 }
 
 .compass-game-shell .game-stage[aria-current="page"] { outline: 3px solid var(--game-navy); outline-offset: 2px; }
+
+/* Review 02 – same token system, agency work areas and reporting portal only.
+   Dense tables remain comparison tables. Controls in action groups grow;
+   small icon-only row controls retain their explicit sizing. */
+.compass-game-shell .game-work-area { min-width: 0; }
+.compass-game-shell .game-work-area :where(h2:not(.game-stat-value), [data-slot="card-title"]) { font-weight: 800; }
+.compass-game-shell .game-work-area [data-slot="card-title"] { font-size: 1.12rem; line-height: 1.3; }
+.compass-game-shell .game-work-area .surface,
+.compass-game-shell .game-work-area [data-slot="card"] { box-shadow: var(--game-shadow); }
+.compass-game-shell .game-work-area :where(button[data-slot="button"]:not([class*="size-"]), a[data-slot="button"]:not([class*="size-"])) { min-height: 44px; font-weight: 700; }
+.compass-game-shell .game-work-area :where(button[data-slot="button"][class*="bg-orange-600"], a[data-slot="button"][class*="bg-orange-600"]) { background: var(--game-orange); color: white; }
+.compass-game-shell .game-work-area :where(button[data-slot="button"][class*="bg-orange-600"], a[data-slot="button"][class*="bg-orange-600"]):hover { background: #A13B0B; }
+.compass-game-shell .game-work-area :where(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="color"]), select, textarea).field,
+.compass-game-shell .game-work-area :where(input[data-slot="input"]:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea[data-slot="textarea"]) {
+  min-height: 44px; border-radius: 12px; font-size: 0.95rem;
+}
+.compass-game-shell .game-work-area :where(nav[aria-label="Client sections"], nav[aria-label="Work views"], nav[aria-label="Stages"], nav[aria-label="Clients"]) a {
+  display:inline-flex; align-items:center; min-height:44px; font-weight:700;
+}
+.compass-game-shell .game-work-area :where(nav[aria-label="Client sections"], nav[aria-label="Work views"]) a[aria-current="page"] {
+  outline: 2px solid var(--game-focus); outline-offset:-2px;
+}
+.compass-game-shell .game-work-area button[aria-label^="Scroll client sections"] { min-width:44px; min-height:44px; }
+.compass-game-shell .game-client-hero .game-client-metadata,
+.compass-game-shell .game-client-hero .game-client-metadata a { color: #E0EDFF; }
+.compass-game-shell .game-client-hero .game-client-metadata a:hover { color:white; }
+.compass-game-shell .game-client-hero .game-client-identity { min-width:0; }
+.compass-game-shell .game-client-hero [data-slot="badge"] { font-weight:750; }
+.compass-game-shell .game-heading-panel {
+  min-width:0; background: var(--game-white); border:1px solid var(--game-border);
+  border-left: 6px solid var(--game-orange); border-radius:22px;
+  padding:clamp(1rem,3vw,1.75rem); box-shadow:var(--game-shadow);
+}
+.compass-game-shell .game-heading-panel :is(h1,h2):first-of-type {
+  font-size:clamp(1.6rem,3.5vw,2.35rem); line-height:1.15; font-weight:850;
+  color:var(--game-navy); overflow-wrap:anywhere;
+}
+.compass-game-shell .game-work-area :where(table thead) { background: var(--game-ground); color:var(--game-navy); }
+.compass-game-shell .game-work-area :where(table thead th) { font-weight:750; }
+.compass-game-shell .game-work-area :where(table tbody tr:hover) { background-color:#F6FAFF; }
+.compass-game-shell .game-work-area :where(button, a, input, textarea, select, summary):focus-visible {
+  outline:3px solid var(--game-focus); outline-offset:2px;
+}
+.compass-game-shell .game-client-hero :where(button,a):focus-visible { outline-color:white; }
+.compass-game-shell .game-reporting-portal-header { background:var(--game-navy); }
+.compass-game-shell .game-reporting-portal-header nav a { min-height:44px; display:inline-flex; align-items:center; font-weight:700; }
+.compass-game-shell .game-reporting-portal-header :where(a,button):focus-visible { outline:3px solid white; outline-offset:2px; }
+@media(max-width: 640px){
+  .compass-game-shell .game-work-area :where(.game-heading-panel,.game-card,.game-section) { min-width:0; }
+  .compass-game-shell .game-work-area :where(input[data-slot="input"],textarea[data-slot="textarea"],input.field,select.field) { max-width:100%; }
+}
+@media(prefers-reduced-motion:reduce){
+  .compass-game-shell .game-work-area :where(button,a) { transition:none; }
+}
+
+.compass-game-shell .game-prospect-hero > .text-muted-foreground { color:#E0EDFF; }
+.compass-game-shell .game-prospect-hero > div:first-child { color:#E0EDFF; }
+.compass-game-shell .game-prospect-hero > div:nth-of-type(2) > a { color:white; border-color:#B0C9E8; min-height:44px; display:inline-flex; align-items:center; }

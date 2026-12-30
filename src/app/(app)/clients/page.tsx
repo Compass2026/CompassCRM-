@@ -33,7 +33,7 @@ export default async function ClientsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="game-heading-panel flex flex-wrap items-center justify-between gap-4">
         <h1 className="page-title kicker">Clients</h1>
         <Dialog>
           <DialogTrigger render={<Button variant="accent">New client</Button>} />
@@ -149,7 +149,10 @@ export default async function ClientsPage() {
         </Dialog>
       </div>
 
-      <div className="surface overflow-hidden">
+      {clients && <section aria-label="Client status overview" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[["All records",clients.length,"default"],["Active",clients.filter(x=>x.status==="active").length,"success"],["Launching",clients.filter(x=>x.status==="launching").length,"teal"],["Paused",clients.filter(x=>x.status==="paused").length,"warn"]].map(([label,value,tone])=><div key={label} className="game-stat" data-game-tone={tone}><p className="game-stat-label">{label}</p><p className="game-stat-value">{value}</p></div>)}
+      </section>}
+      <div className="surface overflow-x-auto" data-overflow-ok>
         <Table>
           <TableHeader>
             <TableRow>
