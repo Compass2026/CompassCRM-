@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 
 // A teammate approves a proposed core keyword list (the database stamps who
 // and when, and supersedes the previous approval), or withdraws a proposal /
-// revokes an approval. Lists never change: a different 50 is a new version.
+// revokes an approval. Lists never change: a new reviewed list is a new version; expansion preserves the prior ordered list.
 export async function reviewCoreKeywordList(clientId: string, id: string, version: number, decision: 'approve' | 'withdraw') {
   const db = await createClient();
   const { data, error } = await db.from('core_keyword_lists')
