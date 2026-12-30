@@ -258,6 +258,8 @@ jobs:
           sudo install /tmp/postgrest /usr/local/bin/postgrest
       - name: Verify agency-only Sales UI, deduplication and suppression in the sandbox
         run: CHROME_PATH=/usr/bin/google-chrome SCREENSHOTS=docs/screenshots/compass-sales UI_SPEC=tests/compass-sales-ui.mjs scripts/test-tasks-ui.sh
+      - name: Verify private Compass Zero Day Audit prospect and canonical client audit flows
+        run: CHROME_PATH=/usr/bin/google-chrome UI_SPEC=tests/architect-deep-audit-focused-native-ui.mjs scripts/test-tasks-ui.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

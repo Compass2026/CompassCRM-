@@ -1,3 +1,5 @@
+import type { ClientAuditRevision, ClientAuditWrite } from "./client-visibility-audit";
+import type { DeepAuditEvidence } from "./architect-deep-audit";
 import type { StrategyRevision, StrategyWrite } from "./growth-strategy";
 import type { CompassSalesProspect, CompassSalesWrite, CompassSalesStage } from "./compass-sales";
 import type { BusinessProfileAccess } from "./business-profiles";
@@ -24,6 +26,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      client_visibility_audit_revisions: {
+        Row: ClientAuditRevision
+        Insert: ClientAuditWrite
+        Update: never
+        Relationships: []
+      }
       client_growth_strategy_revisions: {
         Row: StrategyRevision
         Insert: StrategyWrite
@@ -33,7 +41,7 @@ export type Database = {
       compass_sales_prospects: {
         Row: CompassSalesProspect
         Insert: CompassSalesWrite
-        Update: Partial<CompassSalesWrite> & { stage?: CompassSalesStage; suppression_reason?: string | null }
+        Update: Partial<CompassSalesWrite> & { stage?: CompassSalesStage; suppression_reason?: string | null; architect_deep_audit?: DeepAuditEvidence }
         Relationships: []
       }
       compass_sales_history: {

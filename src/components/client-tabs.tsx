@@ -34,12 +34,13 @@ const tabs = [
   { label: "Billing", segment: "billing" },
 ];
 
-export function ClientTabs({ clientId, citations = false }: { clientId: string; citations?: boolean }) {
+export function ClientTabs({ clientId, citations = false, visibilityAudit = false }: { clientId: string; citations?: boolean; visibilityAudit?: boolean }) {
   const pathname = usePathname();
   // Citations sits beside Backlinks while its server-side flag is on.
   const visible = citations
     ? tabs.flatMap((t) => (t.segment === "backlinks" ? [t, { label: "Citations", segment: "citations" }] : [t]))
     : tabs;
+  const available=visibilityAudit?visible.flatMap(t=>t.segment==="growth"?[t,{label:"Compass Zero Day Audit",segment:"visibility-audit"}]:[t]):visible;
   const base = `/clients/${clientId}`;
   const railRef = useActiveInView<HTMLElement>(pathname);
   const railId = useId();
@@ -102,7 +103,7 @@ export function ClientTabs({ clientId, citations = false }: { clientId: string; 
         aria-label="Client sections"
         className={`${navTrack} min-w-0 flex-1`}
       >
-        {visible.map((tab) => {
+        {available.map((tab) => {
           const href = tab.segment ? `${base}/${tab.segment}` : base;
           const active = tab.segment
             ? pathname === href || pathname.startsWith(href + "/")

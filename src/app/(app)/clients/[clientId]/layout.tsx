@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Badge } from "@/components/ui/badge";
 import { clientStatusStyles } from "@/lib/labels";
 import { ClientTabs } from "@/components/client-tabs";
+import {getCurrentTeamRole} from "@/lib/team";
 import { citationsEnabled } from "@/lib/citations-flag";
 
 export default async function ClientLayout({
@@ -15,13 +16,14 @@ export default async function ClientLayout({
 }) {
   const { clientId } = await params;
   const supabase = await createClient();
-  const [{ data: client }, { data: preview }] = await Promise.all([
+  const [{ data: client }, { data: preview }, member] = await Promise.all([
     supabase
     .from("clients")
     .select("id, name, dba, status, service_scope, website_url")
     .eq("id", clientId)
     .single(),
     supabase.from("team_connect_crm_lite").select("client_id").eq("client_id", clientId).maybeSingle(),
+    getCurrentTeamRole(supabase),
   ]);
 
   if (!client) notFound();
@@ -81,7 +83,7 @@ export default async function ClientLayout({
           </div>
         </div>
         </div>
-        <ClientTabs clientId={client.id} citations={citationsEnabled()} />
+        <ClientTabs clientId={client.id} citations={citationsEnabled()} visibilityAudit={member?.role==="admin"&&["full","map_tracking"].includes(client.service_scope)} />
       </div>
       <div>{children}</div>
     </div>

@@ -1,3 +1,4 @@
+import type { DeepAuditEvidence } from "./architect-deep-audit";
 import { readCadenceFields,readPublicWebsiteFields,type CadenceEvidence,type PublicWebsiteReview } from "./architect-scorecard.ts";
 export const salesStages = [
   "discovered", "qualified", "outreach_approved", "contacted", "responded",
@@ -30,6 +31,7 @@ export type CompassSalesWrite = {
   last_change_note: string;
 };
 export type CompassSalesProspect = CompassSalesWrite & {
+  architect_deep_audit?: DeepAuditEvidence;
   id: string; stage: CompassSalesStage; business_key: string; website_host: string | null; search_text: string;
   suppression_reason: string | null; suppressed_at: string | null;
   created_by: string; updated_by: string; created_at: string; updated_at: string; revision: number;
