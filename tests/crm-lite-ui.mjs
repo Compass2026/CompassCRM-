@@ -227,7 +227,17 @@ try {
     select '${CLIENT_B}', 'z fixture unmeasured '||lpad(n::text,2,'0'), true,true from generate_series(1,26) n;`);
   const rankURL=base+"/organic-rankings";
   await team.goto(rankURL,{waitUntil:"networkidle"});
+  async function assertRankHeadingContrast() {
+    const contrast=await team.getByRole("heading",{name:"Organic keyword rankings",exact:true}).evaluate(h=>{
+      const l=(s)=>{const rgb=s.match(/[\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722};
+      const fg=l(getComputedStyle(h).color),bg=l(getComputedStyle(h.parentElement).backgroundColor);
+      return {ratio:(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05),fg:getComputedStyle(h).color};
+    });
+    assert.equal(contrast.fg,"rgb(255, 255, 255)","explicit white heading");
+    assert.ok(contrast.ratio>=4.5,"heading contrast "+contrast.ratio);
+  }
   const ranking=team.getByRole("table",{name:"Agency organic rankings table"});
+  await assertRankHeadingContrast();
   await ranking.waitFor();
   assert.equal(await ranking.getByRole("rowheader").count(),25);
   assert.match(await ranking.innerText(),/a plumber[\s\S]*a.example.test[\s\S]*#5[\s\S]*#9[\s\S]*Up 4/);
@@ -251,10 +261,30 @@ try {
   assert.match(await ranking.innerText(),/b absent fixture/);
   await team.getByRole("link",{name:"Summit Electric"}).waitFor();
   await team.setViewportSize({width:390,height:844});
+  await assertRankHeadingContrast();
+  const mobileCards=team.getByRole("list",{name:"Mobile organic ranking cards"});
+  await mobileCards.waitFor();
+  assert.equal(await ranking.count(),0,"desktop table is hidden on a phone");
+  assert.equal(await mobileCards.getByRole("listitem").count(),1);
+  assert.match(await mobileCards.innerText(),/b absent fixture[\s\S]*Not found \(top 100\)/);
+  await mobileCards.getByRole("link",{name:"Open Summit Electric report"}).waitFor();
   assert.ok(await team.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),"rankings mobile page stays within viewport");
   await shot(team,"agency-organic-rank-filter-mobile");
+  await team.goto(rankURL,{waitUntil:"networkidle"});
+  await assertRankHeadingContrast();
+  assert.equal(await mobileCards.getByRole("listitem").count(),25);
+  const rankedCard=mobileCards.getByRole("listitem").filter({has:team.getByRole("heading",{name:"a plumber",exact:true})});
+  const currentRank=rankedCard.locator("[data-rank-value]");
+  assert.equal(await currentRank.innerText(),"#5");
+  const box=await currentRank.boundingBox();
+  assert.ok(box&&box.x>=0&&box.x+box.width<=390,"latest rank fits without horizontal scrolling");
+  assert.match(await rankedCard.innerText(),/A home[\s\S]*#9[\s\S]*Up 4/);
+  assert.match(await mobileCards.innerText(),/z fixture unmeasured[\s\S]*Not measured/);
+  if(shots)await rankedCard.screenshot({path:`${shots}/agency-organic-rank-ranked-mobile.png`});
   await team.setViewportSize({width:1280,height:900});
   await team.goto(rankURL,{waitUntil:"networkidle"});
+  await assertRankHeadingContrast();
+  assert.equal(await mobileCards.count(),0,"mobile cards are hidden on desktop");
   await shot(team,"agency-organic-rank-desktop");
   // Role checks use ordinary synthetic sessions; no bypass or copied session.
   for (const u of [PORTAL_A,PORTAL_B]){
