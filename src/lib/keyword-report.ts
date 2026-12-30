@@ -10,10 +10,12 @@ const DAY = 86400000;
 export type ReportKeyword = {
   id: string; keyword: string; city: string | null; intent: string | null; priority: string | null;
   is_money: boolean | null; target_url: string | null; service: string | null; segment: string | null;
+  service_id?: string | null;
 };
 export type RankObservation = {
   keyword_id: string; location_id: string | null; result_type: "organic" | "map_pack";
   position: number | null; url_ranked: string | null; recorded_at: string; run_id: string | null;
+  site_host?: string | null;
 };
 export type RankRun = { id: string; status: string; started_at: string; completed_at: string | null; checks_count: number | null; error: string | null; triggered_by?: string | null };
 
