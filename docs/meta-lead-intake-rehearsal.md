@@ -43,3 +43,21 @@ Provider docs:
 - https://docs.zernio.com/platforms/meta-ads/lead-forms
 - https://docs.zernio.com/webhooks/ads/lead-received
 - https://docs.zernio.com/webhooks
+
+## Atomic receipt rehearsal (second draft stage)
+
+A deferred SQL candidate and service-only RPC adapter now project one
+approved form into the existing inquiries/events tables, with a private
+identity/receipt registry. The narrow initial pilot requires CRM Lite enabled
+and client portal off; it does not enable either setting. It records only
+minimum contact details, historical source time and validated attribution;
+the inquiry is unqualified and no contact is auto-created or merged.
+No notification, consent or provider write occurs.
+
+PGlite verifies the candidate against a minimal synthetic schema contract,
+not the full existing migration set or hosted roles. The draft has no
+deployable endpoint, no active migration or real binding. Remaining release
+gates: full migration replay including actual guarded callers, prevention of
+legacy website-token issuance/intake for Meta sources, exact source binding
+and role proof, field mapping and polling/backfill from the real form,
+provider delivery test and owner release approval.
