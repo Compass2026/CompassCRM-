@@ -108,15 +108,17 @@ try{
   const find=page.getByRole('searchbox',{name:'Find keyword, website or market'});
   await find.fill('fixture keyword 1');
   assert.equal(await lookup.getByRole('rowheader').count(),1);
-  const found=lookup.getByRole('row').filter({has:lookup.getByRole('rowheader',{name:/fixture keyword 1/})});
+  const found=lookup.getByRole('row').filter({has:page.getByRole('rowheader',{name:/fixture keyword 1/})});
   assert.match(await found.innerText(),/#4[\s\S]*#12[\s\S]*Up 8/);
   assert.match(await found.innerText(),/Town, MO[\s\S]*fixture-roofer.example.test/);
+  assert.match(await found.innerText(),/2026-10-19 06:00 UTC[\s\S]*2026-09-14 06:00 UTC/);
   await find.fill('fixture keyword 3');
   assert.match(await lookup.innerText(),/Not found \(top 100\)/);
   await find.fill('not-matching');
   assert.match(await lookup.innerText(),/No rows match/);
   await page.getByRole('button',{name:'Clear search'}).click();
   assert.equal(await lookup.getByRole('rowheader').count(),4);
+  await page.locator('#rank-lookup').screenshot({path:`${shots}/organic-lookup-fictional.png`});
   const table=page.getByRole('table',{name:'Tracked keyword ranking detail'});
   const row=n=>table.getByRole('row').filter({has:page.getByRole('rowheader',{name:new RegExp(`^fixture keyword ${n}(?!\\d)`)})});
   await row(1).getByText('Up 8',{exact:true}).waitFor();
