@@ -1,4 +1,5 @@
 import { architectStatusNames,validPublicUrl,type CompassSalesProspect } from "@/lib/compass-sales";
+import type {ClientDelivery} from "@/lib/client-visibility-audit";
 import { auditPresentation,cadenceGrade,websiteGrade,gradeBand,type CadenceEvidence, type PublicWebsiteReview } from "@/lib/architect-scorecard";
 
 const bands = [
@@ -24,21 +25,22 @@ function ComparisonRow({label,current,detail,target,targetDetail,score=null}:{la
   <div className={positive}><p className="text-xs font-bold uppercase md:hidden">With Compass</p><p className="text-xl font-extrabold break-words">{target}</p><p className="text-sm">{targetDetail}</p></div>
  </article>;
 }
-export function ArchitectScorecard({prospect:p,asOf,evidence={}}:{prospect:CompassSalesProspect;asOf:string;evidence?:CadenceEvidence}) {
+export function ArchitectScorecard({prospect:p,asOf,evidence={},clientDelivery}:{prospect:Pick<CompassSalesProspect,"architect_date"|"architect_evidence_url"|"architect_result_url"|"architect_status"|"architect_summary"|"architect_website_review">;asOf:string;evidence?:CadenceEvidence;clientDelivery?:ClientDelivery}) {
   const result=cadenceGrade(evidence,asOf);
   const info=auditPresentation(p.architect_summary);
   const siteGrade=websiteGrade(p.architect_website_review,asOf);
   return <section aria-labelledby="architect-scorecard-heading" className="surface min-w-0 space-y-5 p-4 sm:p-6">
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
-        <p className="text-sm font-bold uppercase tracking-wider text-sky-800">Architect · Opportunity scorecard</p>
+        <p className="text-sm font-bold uppercase tracking-wider text-sky-800">Compass Zero Day Audit · Architect</p>
+        <p className="mt-1 text-base font-bold text-navy-900">Is your business pointing in the right direction?</p>
         <h2 id="architect-scorecard-heading" className="mt-1 text-2xl font-bold text-navy-900 sm:text-3xl">Current footprint vs. Compass</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Checked {p.architect_date??"Not yet"} · {architectStatusNames[p.architect_status]} · private research</p>
+        <p className="mt-1 text-sm text-muted-foreground">Checked {p.architect_date??"Not yet"} · {architectStatusNames[p.architect_status]} · {clientDelivery?"private client audit":"private research"}</p>
       </div>
       <div className="rounded-2xl bg-navy-900 px-5 py-4 text-white">
-        <p className="text-xs font-bold uppercase tracking-wider text-sky-200">Publishing grade</p>
-        <p className="mt-1 text-2xl font-bold">{result.grade===null?"Not graded":result.grade+" · "+result.score+"/100"}</p>
-        <p className="mt-1 text-sm text-sky-100">{result.coverage}/4 full counts verified</p>
+        <p className="text-xs font-bold uppercase tracking-wider text-sky-200">{clientDelivery?"Delivery receipts":"Publishing grade"}</p>
+        <p className="mt-1 text-2xl font-bold">{clientDelivery?"Not graded":result.grade===null?"Not graded":result.grade+" · "+result.score+"/100"}</p>
+        <p className="mt-1 text-sm text-sky-100">{clientDelivery?"28 complete Central days · recorded receipts only":result.coverage+"/4 full counts verified"}</p>
       </div>
     </div>
     <div aria-label="Current digital footprint vs. Compass standard" className="space-y-2">
@@ -52,13 +54,14 @@ export function ArchitectScorecard({prospect:p,asOf,evidence={}}:{prospect:Compa
         return <ComparisonRow key={area.label} label={area.label} current={values?values.reduce((sum,n)=>sum+n,0)+"/"+values.length*10:"Unverified"} detail={values?"Sampled website checks":"No complete sample verified"} score={score} target={area.promise} targetDetail={area.detail}/>;
       })}
       {result.rows.map((r)=>{
+        const delivery=clientDelivery?.rows[r.id];
         const pct=r.evidence?Math.floor(100*Math.min(r.evidence.count/r.target,1)):null;
         return <article key={r.id} data-comparison-row className={rowClass}>
           <h3 className="text-lg font-bold text-navy-900">{r.label}</h3>
           <div className={currentTone(pct)}> 
-            <p className="text-xs font-bold uppercase text-muted-foreground">Current{r.id==="social"?" · consistency grade":""}</p>
-            <p className="mt-1 break-words text-xl font-extrabold">{r.evidence?(r.id==="social"?pct+"/100 · "+gradeBand(pct!):r.evidence.count+" / 28 days"):r.id==="social"?"Not graded":"Unverified"}</p>
-            {r.evidence?<p className="text-xs text-muted-foreground">{r.id==="social"?r.evidence.count+" posts / 28 days · ":""}<a href={r.evidence.source} target="_blank" rel="noreferrer" className="underline">Verified source</a> · {r.evidence.start} to {r.evidence.end}</p>:r.id==="blog"&&info.blogObservation?<p className="text-xs text-muted-foreground">{info.blogObservation} (public note, not a verified full count)</p>:<p className="text-xs text-muted-foreground">No complete publishing count established</p>}
+            <p className="text-xs font-bold uppercase text-muted-foreground">Current{clientDelivery?" · receipt records":r.id==="social"?" · consistency grade":""}</p>
+            <p className="mt-1 break-words text-xl font-extrabold">{delivery?(delivery.count===null?"Unverified":delivery.count+" recorded / 28 days"):r.evidence?(r.id==="social"?pct+"/100 · "+gradeBand(pct!):r.evidence.count+" / 28 days"):r.id==="social"?"Not graded":"Unverified"}</p>
+            {delivery?<p className="text-xs text-muted-foreground">{delivery.detail} {clientDelivery?.start} to {clientDelivery?.end}{delivery.source&&<> · <a href={delivery.source} className="underline">Client receipt records</a></>}</p>:r.evidence?<p className="text-xs text-muted-foreground">{r.id==="social"?r.evidence.count+" posts / 28 days · ":""}<a href={r.evidence.source} target="_blank" rel="noreferrer" className="underline">Verified source</a> · {r.evidence.start} to {r.evidence.end}</p>:r.id==="blog"&&info.blogObservation?<p className="text-xs text-muted-foreground">{info.blogObservation} (public note, not a verified full count)</p>:<p className="text-xs text-muted-foreground">No complete publishing count established</p>}
           </div>
           <div className={positive}>
             <p className="text-xs font-bold uppercase">Compass / week</p><p className="mt-1 text-2xl font-extrabold tabular-nums">{r.weekly} / week</p><p className="text-sm">{r.detail}</p>
@@ -72,12 +75,12 @@ export function ArchitectScorecard({prospect:p,asOf,evidence={}}:{prospect:Compa
     {siteGrade&&<details className="rounded-xl border p-4"><summary className="cursor-pointer font-bold text-sky-900">Website grade evidence and scope</summary><p className="mt-2 whitespace-pre-wrap break-words text-sm">{p.architect_website_review?.scope}</p>{p.architect_website_review?.source&&validPublicUrl(p.architect_website_review.source)&&<a className="mt-2 block text-sm underline" target="_blank" rel="noreferrer" href={p.architect_website_review.source}>Public review source ↗</a>}</details>}
     {info.headline&&<div className="rounded-2xl bg-orange-50 p-4"><h3 className="text-base font-bold text-orange-950">Top opportunity</h3><p className="mt-1 text-base leading-relaxed text-navy-900">{info.headline}</p></div>}
     {info.roadmap.length>0&&<div className="grid gap-3 md:grid-cols-3">{info.roadmap.map((x,i)=><article key={x.day+"-"+i} className="rounded-xl border border-slate-200 p-4"><h3 className="text-base font-bold text-sky-950">{x.day}-day plan</h3><p className="mt-2 break-words text-sm text-navy-900">{x.text}</p></article>)}</div>}
-    {info.opener&&<div className="rounded-xl bg-sky-50 p-4"><h3 className="font-bold text-sky-950">Sales conversation</h3><p className="mt-1 text-base text-navy-900">{info.opener}</p></div>}
+    {!clientDelivery&&info.opener&&<div className="rounded-xl bg-sky-50 p-4"><h3 className="font-bold text-sky-950">Sales conversation</h3><p className="mt-1 text-base text-navy-900">{info.opener}</p></div>}
     <div className="rounded-xl border p-4">
       <h3 className="text-base font-bold text-navy-900">Clear 100-point scale</h3>
       <p className="mt-1 text-sm text-muted-foreground">Website: ten public checks at 10 points each; the four website detail rows reuse those checks (not extra points). Green indicates a strong observation or a Compass commitment, not a guaranteed outcome. Social: actual verified unique posts ÷ 20 per 28 days, capped at 100. Overall publishing: 25 per channel, all four complete counts required.</p>
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">{bands.map(([g,r,style])=><div key={g} className={"rounded-xl p-2 text-center font-bold "+style}><span className="text-lg">{g}</span> <span className="text-sm">{r}</span></div>)}</div>
-      <p className="mt-2 text-xs text-muted-foreground">Website grade is a public sample, not full release QA. Publishing activity is not an SEO ranking, content-quality or revenue grade. Scout fit score is separate; no outreach approval.</p>
+      <p className="mt-2 text-xs text-muted-foreground">Website grade is a public sample, not full release QA. Publishing activity is not an SEO ranking, content-quality or revenue grade. {clientDelivery?"Standard weekly targets are comparisons only, not client-specific service entitlements. CRM receipts are not a complete public activity count or grade.":"Scout fit score is separate; no outreach approval."}</p>
     </div>
     <details className="rounded-xl border p-4">
       <summary className="cursor-pointer text-sm font-bold text-sky-900">Read complete audit, raw findings and sources</summary>

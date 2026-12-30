@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {readFileSync} from "node:fs";
+import {PGlite} from "@electric-sql/pglite";
+import {auditChecks,visibilityPlatform} from "../src/lib/architect-deep-audit.ts";
+test("deep audit evidence field, strict validation, role isolation and original revision snapshots",async()=>{
+ const db=new PGlite(); const actor="00000000-0000-4000-8000-000000001001";try{
+ await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;grant usage on schema auth to authenticated;
+ create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.actor',true),'')::uuid $$;
+ create function public.is_team_admin() returns boolean language sql stable as $$ select coalesce(current_setting('test.admin',true)='yes',false) $$;
+ create table public.clients (name text,dba text,city text,state text,website_url text,status text);grant select on public.clients to authenticated;`);
+ await db.exec(readFileSync("supabase/migrations/20261228165500_compass_sales.sql","utf8"));
+ await db.exec(readFileSync("supabase/migrations/20261230161715_architect_scorecard_evidence.sql","utf8"));
+ await db.exec("set role authenticated");await db.query("select set_config('test.actor',$1,false)",[actor]);await db.exec("set test.admin='yes'");
+ const id=(await db.query("insert into public.compass_sales_prospects(name,industry,city,state,website_url,source_url,evidence_note,researched_on,next_action,last_change_note) values ('Example','Trade','Wichita','KS','https://example.test','https://example.test','Public note',current_date,'Review fit','Initial') returning id")).rows[0].id;
+ await db.exec("reset role");await db.exec(readFileSync("supabase/migrations/20261230164507_compass_zero_day_audit.sql","utf8").split("-- REVIEW ONLY. Depends on the exact previously applied scorecard validator")[0]);
+ assert.deepEqual((await db.query("select architect_deep_audit,revision,stage from public.compass_sales_prospects where id=$1",[id])).rows[0],{architect_deep_audit:{},revision:1,stage:"discovered"});
+ await db.exec("set role anon");await assert.rejects(db.query("select architect_deep_audit from public.compass_sales_prospects"),{code:"42501"});
+ await db.exec("reset role;set role authenticated;set test.admin='no'");
+ assert.deepEqual((await db.query("select id from public.compass_sales_prospects where id=$1",[id])).rows,[]);
+ await db.exec("set test.admin='yes'");
+ const f={status:"mixed",observed_on:"2026-01-02",source:"https://example.test/robots.txt",observation:"Synthetic file.",scope:"Single synthetic file.",corrective_action:"Check index directives separately."};
+ const update="update public.compass_sales_prospects set architect_deep_audit=$1,last_change_note='Evidence update' where id=$2";
+ await assert.rejects(db.query(update,[JSON.stringify({robots:f}),id]),{code:"23514"});
+ const draft="update public.compass_sales_prospects set architect_status='draft',architect_date='2026-01-29',architect_summary='Public sample',last_change_note='Begin audit',architect_cadence=$1 where id=$2";
+ const cadence={blog:{count:0,start:"2026-01-01",end:"2026-01-28",source:"https://example.test/blog",complete:true}};
+ await db.query(draft,[JSON.stringify(cadence),id]);
+ const visibility={kind:"unavailable",query:"synthetic attempted query",market:"Wichita",environment:"synthetic device/model"};
+ const all=Object.fromEntries(auditChecks.map(c=>[c.id,visibilityPlatform(c.id)?{...f,status:"unavailable",visibility}:f]));
+ assert.equal((await db.query("select public.compass_architect_deep_audit_valid($1)",[JSON.stringify(all)])).rows[0].compass_architect_deep_audit_valid,true);
+ for(const bad of [{fake:f},{robots:"text"},{robots:{...f,observed_on:"2999-12-31"}},{robots:{...f,observed_on:"2026-02-30"}},{robots:{...f,scope:""}},{robots:{...f,source:"javascript:alert(1)"}},{robots:{...f,source:"https://127.0.0.1/"}},{robots:{...f,source:"https://private.internal/"}},{robots:{...f,source:"https://user@example.test/"}},{robots:{...f,status:"not_checked"}},{robots:{...f,n:12}},{robots:{...f,corrective_action:""}},{google_organic:f},{robots:{...f,visibility}},{google_organic:{...f,visibility:{kind:"ranked",query:"q",market:"Wichita",environment:"desktop",rank:0}}},{chatgpt:{...f,visibility:{kind:"ranked",query:"q",market:"Wichita",environment:"model",rank:1}}},{apple_maps:{...f,visibility:{kind:"listing_verified",query:"q",market:"Wichita",environment:"maps",rank:1}}}])await assert.rejects(db.query(update,[JSON.stringify(bad),id]),{code:"23514"},JSON.stringify(bad));
+ await db.query(update,[JSON.stringify({robots:f}),id]);
+ await db.query("update public.compass_sales_prospects set next_action='Review current source',last_change_note='Unrelated save' where id=$1",[id]);
+ const row=(await db.query("select architect_deep_audit,architect_cadence,revision,stage,conflict_status from public.compass_sales_prospects where id=$1",[id])).rows[0];
+ assert.deepEqual(row,{architect_deep_audit:{robots:f},architect_cadence:cadence,revision:4,stage:"discovered",conflict_status:"unchecked"});
+ const history=(await db.query("select revision,snapshot from public.compass_sales_history where prospect_id=$1 order by revision",[id])).rows;
+ assert.equal(history.length,4);assert.deepEqual(history[2].snapshot.architect_deep_audit,{robots:f});
+ await db.exec("set test.admin='no'");assert.deepEqual((await db.query("update public.compass_sales_prospects set architect_deep_audit='{}',last_change_note='Unauthorized' where id=$1 returning id",[id])).rows,[]);
+ }finally{await db.close();}
+});

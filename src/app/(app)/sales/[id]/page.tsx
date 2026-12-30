@@ -50,6 +50,7 @@ export default async function SalesProspectPage({params,searchParams}:{
     </header>
     {flash.saved==="1" && <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800">Prospect saved. No outreach was sent.</p>}
     <ArchitectScorecard prospect={p} asOf={centralDate()} evidence={p.architect_cadence??{}}/>
+    <Link href={`/sales/${id}/deep-audit`} className="inline-flex items-center rounded-xl border-2 border-sky-400 bg-sky-50 px-5 py-3 font-extrabold text-navy-900 hover:underline">Open Compass Zero Day Audit · Deep review · 58 evidence checks →</Link>
     <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-5">
 
