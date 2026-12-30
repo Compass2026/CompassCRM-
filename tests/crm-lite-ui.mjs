@@ -182,7 +182,7 @@ ok("Intake: saved once per submission id under the source's client; separate inq
 const port = Number(process.env.CRM_LITE_UI_PORT ?? 3433);
 const base = `http://127.0.0.1:${port}`;
 const app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], {
-  env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: gatewayUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey, NEXT_TELEMETRY_DISABLED: "1" },
+  env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: gatewayUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey, NEXT_TELEMETRY_DISABLED: "1", COMPASS_CONNECT_UNIFIED_UI_CLIENT_ID: CLIENT_A },
   stdio: ["ignore", "pipe", "pipe"],
 });
 let logs = "";
@@ -418,6 +418,7 @@ try {
   assert.match(portal.url(), /\/portal\/inquiries$/);
   await portal.locator("[data-client-workspace]").waitFor();
   assert.equal(await portal.locator(".game-reporting-portal-header").count(),0,"legacy leads-only workspace unchanged");
+  assert.equal(await portal.locator("[data-connect-v2-ui]").count(),0,"presentation opt-in alone cannot enable Connect");
   for (const path of ["growth", "backlinks", "rankings", "search", "work-log", "reports", "billing"]) {
     await portal.goto(`${base}/portal/${path}`, { waitUntil: "networkidle" });
     assert.match(portal.url(), /\/portal\/inquiries$/, `blocked ${path}`);
@@ -576,6 +577,7 @@ try {
   await team.waitForURL(`${base}/workspace-preview/${CLIENT_A}`);
   const previewNav = team.getByRole("navigation",{name:"Compass Connect"});
   await team.getByText("Read-only preview",{exact:true}).waitFor();
+  await team.locator('[data-connect-v2-ui="true"]').waitFor();
   assert.deepEqual(await previewNav.getByRole("button").allTextContents(),["Dashboard","Leads3","Pipeline","Marketing"]);
   await team.getByRole("region",{name:"Monthly performance"}).waitFor();
   await team.getByRole("button",{name:/Review [0-9]+ in Pipeline/}).click();
@@ -620,11 +622,14 @@ try {
   await team.waitForURL(`${base}/clients/${CLIENT_A}`);
   ok("Admin preview: live Connect navigation and read-only lead controls, no messaging or writes");
 
-  for (const width of [390,1280]) {
+  for (const width of [390,1440]) {
     await portal.setViewportSize({width,height:844});
     await portal.goto(`${base}/portal/inquiries`, { waitUntil:"networkidle" });
     const nav=portal.getByRole("navigation",{name:"Compass Connect"});
     await nav.waitFor();
+    await portal.locator('[data-connect-v2-ui="true"]').waitFor();
+    assert.ok((await nav.getByRole("button").evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().height))).every(height=>height>=44),"opted-in Connect nav targets are touch-sized");
+    assert.ok(await portal.locator("[data-connect-v2-heading] h1").evaluate(heading=>parseFloat(getComputedStyle(heading).fontSize)>=32),"opted-in heading is readable");
     assert.deepEqual(await nav.getByRole("button").allTextContents(),["Dashboard","Leads3","Pipeline","Marketing"]);
     await portal.getByRole("region",{name:"Monthly performance"}).waitFor();
     const monthly = portal.getByRole("region",{name:"Monthly performance"});

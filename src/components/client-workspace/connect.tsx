@@ -18,7 +18,7 @@ const action = "inline-flex min-h-11 items-center gap-2 text-sm font-semibold te
 export function ConnectNav({ view, change, total }: {
   view: ConnectTab; change: (tab: ConnectTab) => void; total: number;
 }) {
-  return <header className="flex flex-wrap items-center justify-between gap-x-6 bg-[#102641] px-2 pt-4 text-white sm:px-6 lg:pt-0">
+  return <header data-connect-v2-nav className="flex flex-wrap items-center justify-between gap-x-6 bg-[#102641] px-2 pt-4 text-white sm:px-6 lg:pt-0">
     <div className="flex items-center gap-2 px-2 text-xl font-semibold tracking-tight lg:py-5">
       <Compass aria-hidden className="size-7 text-orange-400" />
       <span>Compass <span className="text-orange-300">Connect</span></span>
@@ -62,8 +62,8 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
   ];
   return <>
     <FollowupQueue {...followups}/>
-    <div className="grid gap-5 lg:grid-cols-[1.04fr_1fr]">
-      <section className={panel+" flex min-w-0 flex-col p-4 sm:p-6"} aria-label="Needs attention">
+    <div data-connect-v2-dashboard-grid className="grid gap-5 lg:grid-cols-[1.04fr_1fr]">
+      <section className={panel+" flex min-w-0 flex-col p-4 sm:p-6"} aria-label="Needs attention" data-connect-v2-card="attention">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xl font-semibold tracking-tight">Needs Attention</h2>
           <span className="rounded-full bg-orange-50 px-3 py-1.5 text-sm font-semibold text-orange-900">{queue.length} of {pipeline.open.length} open</span>
@@ -99,12 +99,12 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
           <FollowupQueue {...followups} upcoming/>
         </div>
         {pending.length>0&&<div className="mt-2 flex flex-wrap items-center gap-x-3">
-          <button type="button" className={action} onClick={()=>browse("new")}>New leads ({pending.length})</button>
+          <button type="button" data-connect-v2-new-leads className={action} onClick={()=>browse("new")}>New leads ({pending.length})</button>
           <span className="text-xs text-slate-600">{thisMonth} from {currentLabel} · {pending.length-thisMonth} from earlier months</span>
         </div>}
         <button type="button" className={action+" mt-1 self-start"} onClick={()=>browse("")}>View all leads ({total}) <ArrowRight className="size-4" aria-hidden/></button>
       </section>
-      <section className={panel+" flex min-w-0 flex-col p-4 sm:p-6"} aria-label="Monthly performance">
+      <section className={panel+" flex min-w-0 flex-col p-4 sm:p-6"} aria-label="Monthly performance" data-connect-v2-card="performance">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xl font-semibold tracking-tight">Monthly performance</h2>
           <select aria-label="Performance month" className="min-h-11 max-w-full rounded-lg border border-slate-200 bg-white px-2 text-sm"
@@ -112,7 +112,7 @@ export function ConnectDashboard({ rows, now, total, leadLink, browse, month, se
             {months.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
           </select>
         </div>
-        <div className={"mt-4 grid divide-x divide-white/20 rounded-xl bg-[#102641] py-4 text-white "+(intake.other?"grid-cols-2 sm:grid-cols-4":"grid-cols-3")}>
+        <div data-connect-v2-metrics className={"mt-4 grid divide-x divide-white/20 rounded-xl bg-[#102641] py-4 text-white "+(intake.other?"grid-cols-2 sm:grid-cols-4":"grid-cols-3")}>
           {metrics.map(({label,count,method})=><button key={label} type="button" disabled={!count}
             className="flex min-w-0 flex-col items-center justify-center gap-1 px-1 py-1 enabled:hover:bg-white/10"
             onClick={()=>browse("",month,method)}>

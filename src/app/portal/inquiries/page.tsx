@@ -8,6 +8,7 @@ import { ClientWorkspace } from "@/components/client-workspace/workspace";
 import { InquiryList } from "@/components/inquiries/inquiry-views";
 import { isInquiryStatus } from "@/lib/inquiries";
 import { isUuid } from "@/lib/tasks";
+import { unifiedConnectPresentation } from "@/lib/connect-presentation";
 export default async function PortalInquiriesPage({
   searchParams,
 }: {
@@ -67,6 +68,7 @@ export default async function PortalInquiriesPage({
       basePath="/portal/inquiries"
       openLead={!!lead}
       articles={articles}
+      unifiedPresentation={articles !== null && unifiedConnectPresentation(on.client_id, process.env.COMPASS_CONNECT_UNIFIED_UI_CLIENT_ID)}
       marketing={articles ? marketingFeed(on.connect_marketing,now) : null}
       error={list.error}
     />

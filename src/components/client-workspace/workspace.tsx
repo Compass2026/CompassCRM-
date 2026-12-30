@@ -62,6 +62,7 @@ type Props = {
   marketing?: Marketing | null;
   articles?: Article[] | null;
   preview?: boolean;
+  unifiedPresentation?: boolean;
 };
 
 const panel = "rounded-2xl border border-slate-200 bg-white shadow-sm";
@@ -89,6 +90,7 @@ export function ClientWorkspace({
   articles = null,
   marketing = null,
   preview = false,
+  unifiedPresentation = false,
 }: Props) {
   const connect = articles !== null;
   const router = useRouter();
@@ -186,6 +188,7 @@ export function ClientWorkspace({
     <div
       className="overflow-hidden rounded-3xl border border-slate-200 bg-[#f5f7fb] text-slate-900 shadow-xl"
       data-client-workspace
+      data-connect-v2-ui={connect && unifiedPresentation ? "true" : undefined}
     >
       {connect && <ConnectNav view={view === "inbox" ? "leads" : view} total={total ?? rows.length}
         change={navigate} />}
@@ -276,7 +279,7 @@ export function ClientWorkspace({
           aria-label="Workspace content"
           className="min-w-0 flex-1 p-4 sm:p-7 xl:p-9"
         >
-          {connect ? (!record && <header className="mb-5 flex flex-wrap items-center justify-between gap-2">
+          {connect ? (!record && <header className="mb-5 flex flex-wrap items-center justify-between gap-2" data-connect-v2-heading>
               <div>
                 <p className={smallLabel}>{businessName}</p>
                 <h1 className="mt-2 text-2xl font-semibold capitalize tracking-tight sm:text-3xl">{view}</h1>

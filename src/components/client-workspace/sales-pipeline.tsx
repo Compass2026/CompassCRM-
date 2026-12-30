@@ -146,7 +146,7 @@ export function SalesPipeline({model,leadLink,browse,preview,now,today,attention
 
   return <section aria-label="Lead pipeline">
     <Totals model={model}/>
-    <div className="my-5 flex flex-wrap items-center justify-between gap-3">
+    <div data-connect-v2-pipeline-toolbar className="my-5 flex flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-2">
         <button type="button" role="switch" aria-checked={attention} onClick={toggle}
           className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold aria-checked:border-orange-300 aria-checked:bg-orange-50">
