@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { InquiryDetail } from "@/components/inquiries/inquiry-views";
@@ -16,11 +17,23 @@ export default async function ClientInquiryPage({ params }: { params: Promise<{ 
   const [{ inquiry, notes, events }, { data: client }, { data: extra }, { data: jobs }] = await Promise.all([
     loadInquiry(supabase, { kind: "team", clientId }, inquiryId),
     supabase.from("clients").select("name").eq("id", clientId).maybeSingle(),
-    supabase.from("inquiries").select("email_status, submission_id, contact_id").eq("id", inquiryId).eq("client_id", clientId).maybeSingle(),
+    supabase.from("inquiries").select("email_status, submission_id, contact_id, source_id").eq("id", inquiryId).eq("client_id", clientId).maybeSingle(),
     supabase.from("notification_jobs").select("id, status, block_reason, provider_status, error_code, sent_at, delivered_at, to_e164")
       .eq("inquiry_id", inquiryId).order("created_at"),
   ]);
   if (!inquiry) notFound();
+  const source = extra?.source_id ? await supabase.from("inquiry_sources").select("kind").eq("id", extra.source_id).eq("client_id", clientId).maybeSingle() : null;
+  if (source?.error) notFound();
+  if (source?.data?.kind === "meta_lead_form") {
+    return <div className="mx-auto max-w-3xl space-y-6">
+      <Link href={`/clients/${clientId}/inquiries`} className="game-action">&larr; Inquiries</Link>
+      <section className="game-section space-y-3">
+        <h2 className="game-section-title">Meta instant form · Receive-only receipt</h2>
+        <p>This is an unqualified Meta form submission, not a reported website email or permission to send marketing or service messages. No contact matching, alert, or customer message is created by intake.</p>
+        <Link href="/connect-zernio-pilot" className="game-action">Open authorized owner receipt view</Link>
+      </section>
+    </div>;
+  }
   const emailText = { accepted: "Website email accepted by Resend", failed: "Website reported its email failed", not_reported: "Website did not report its email" };
   return (
     <div className="mx-auto max-w-3xl space-y-6">

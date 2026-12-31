@@ -34,6 +34,21 @@ export default async function CrmLiteSetupPage({ params }: { params: Promise<{ c
     supabase.from("notification_jobs").select("id, kind, status, block_reason, provider_status, error_code, created_at, recipient_id")
       .eq("client_id", clientId).order("created_at", { ascending: false }).limit(10),
   ]);
+  const metaSources = (sources ?? []).filter((s) => s.kind === "meta_lead_form");
+  // The one-form pilot has no website token or client portal. The dedicated
+  // owner route is authoritative for binding state and actual canonical receipts.
+  if (metaSources.length > 0 && metaSources.length === (sources ?? []).length) {
+    return <div className="mx-auto max-w-3xl space-y-6">
+      <Link href={`/clients/${clientId}/inquiries`} className="game-action">&larr; Inquiries</Link>
+      <section className="game-section space-y-3">
+        <h2 className="game-section-title">Meta instant form · Receive-only pilot</h2>
+        <p>CRM Lite {settings?.enabled ? "on" : "off"} · Portal {settings?.portal_enabled ? "requires review" : "off"} · SMS alerts {settings?.sms_alerts_enabled ? "requires review" : "off"}.</p>
+        {metaSources.map((s) => <p key={s.id}>{s.label} · Source gate {s.enabled ? "enabled" : "held"}. Configuration is not proof of provider delivery.</p>)}
+        <p>This source has no website intake token or outbound controls. Changes require separate owner review, and only canonical receipts are counted.</p>
+        {isAdmin && <Link href="/connect-zernio-pilot" className="game-action">Owner-only Meta receipt view</Link>}
+      </section>
+    </div>;
+  }
   const sender = (senders ?? []).find((s) => s.id === settings?.sms_sender_id) ?? null;
   const credentialNames = sender ? [`TWILIO_SUB_${sender.provider_account_sid}_API_KEY`, `TWILIO_SUB_${sender.provider_account_sid}_API_SECRET`, `TWILIO_SUB_${sender.provider_account_sid}_AUTH_TOKEN`] : [];
   const present = await Promise.all(credentialNames.map((n) => supabase.rpc("secret_present", { secret_name: n }).then((r) => r.data === true)));
@@ -67,7 +82,7 @@ export default async function CrmLiteSetupPage({ params }: { params: Promise<{ c
       </section>
 
       <section className={card}>
-        <h3 className={h}>Website sources</h3>
+        <h3 className={h}>{metaSources.length ? "Inquiry sources" : "Website sources"}</h3>
         <p className="text-sm text-muted-foreground">
           The website&apos;s server posts each inquiry to <code>inquiry-intake</code> with the source key and its token. The client is the
           source&apos;s; the website never names it.
@@ -80,10 +95,15 @@ export default async function CrmLiteSetupPage({ params }: { params: Promise<{ c
                 <code className="text-xs">{s.source_key}</code>
                 <span className={cn("rounded-full border px-2 py-0.5 text-xs", s.enabled ? "bg-green-50 text-green-800" : "bg-zinc-50")}>{s.enabled ? "Enabled" : "Disabled"}</span>
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Token in Vault as <code>{s.secret_name}</code>{s.token_issued_at ? `, issued ${formatWhen(s.token_issued_at)}` : " — not issued yet"}.
-              </p>
-              <div className="mt-2"><SourceControls clientId={clientId} sourceId={s.id} enabled={s.enabled} isAdmin={isAdmin} secretName={s.secret_name} /></div>
+              {s.kind === "meta_lead_form" ? <p className="mt-1 text-xs text-muted-foreground">
+                Receive-only Meta pilot source. No website token or send controls here.
+                {isAdmin && <> <Link href="/connect-zernio-pilot" className="underline">Owner-only receipt view.</Link></>}
+              </p> : <>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Token in Vault as <code>{s.secret_name}</code>{s.token_issued_at ? `, issued ${formatWhen(s.token_issued_at)}` : " — not issued yet"}.
+                </p>
+                <div className="mt-2"><SourceControls clientId={clientId} sourceId={s.id} enabled={s.enabled} isAdmin={isAdmin} secretName={s.secret_name} /></div>
+              </>}
             </li>
           ))}
         </ul>
