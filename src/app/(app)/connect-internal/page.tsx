@@ -30,7 +30,7 @@ export default async function ConnectInternalPage({searchParams}:{searchParams:P
       <p className="game-eyebrow">Compass Connect · Owner-only pilot</p>
       <h1 className="mt-2">Compass Marketing | Leads</h1>
       <p className="game-hero-copy mt-2">Canonical inbound inquiries, separate from prospecting. Website and business-number connections have separate verified activation gates. Email automation, AI actions, billing and staff enrollment remain off.</p>
-      <div className="flex flex-wrap gap-3"><Link href="/connect-agency" className="game-action game-action-ghost mt-4">Back to agency sales</Link><Link href="/connect-internal/communications" className="game-action game-action-ghost mt-4">Business phone &amp; messages</Link></div>
+      <div className="flex flex-wrap gap-3"><Link href="/connect-agency" className="game-action game-action-ghost mt-4">Back to agency sales</Link><Link href="/connect-internal/communications" className="game-action game-action-ghost mt-4">Business phone &amp; messages</Link><Link href="/connect-internal/automation" className="game-action game-action-ghost mt-4">Lead actions</Link></div>
     </header>
     {issue&&<p role="alert" className="game-section">{errors[issue]??"The operation did not finish."}</p>}
     {state.unavailable?<section className="game-section" role="alert">Workspace could not be verified. No write controls are available.</section>:

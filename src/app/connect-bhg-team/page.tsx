@@ -1,0 +1,1 @@
+import {notFound,redirect} from "next/navigation";import {bhgStaffClient} from "@/lib/connect-bhg-staff";export default function Page(){const id=bhgStaffClient();if(!id)notFound();redirect("/connect-bhg-team/"+id);}
