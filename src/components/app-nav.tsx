@@ -23,7 +23,7 @@ export function AppNav({ className, citations = false, sales = false, command = 
   const core = citations ? [...links.slice(0, 4), { href: "/citations", label: "Citations" }, ...links.slice(4)] : links;
   const agencyLinks = [
     ...(command ? [{ href: "/command", label: "Command" }] : []),
-    ...(sales ? [{ href: "/sales", label: "Sales" }, { href: "/organic-rankings", label: "Organic Rankings" }, { href: "/zero-day-progress", label: "Zero Day Progress" }] : []),
+    ...(sales ? [{ href: "/sales", label: "Sales" }, { href: "/organic-rankings", label: "Organic Rankings" }, { href: "/zero-day-progress", label: "Zero Day Progress" }, { href: "/true-north", label: "True North" }] : []),
   ];
   const visible = [...core.slice(0, 2), ...agencyLinks, ...core.slice(2)];
   const railRef = useActiveInView<HTMLElement>(pathname);

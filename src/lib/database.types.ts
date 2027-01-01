@@ -210,6 +210,12 @@ export type Database = {
         Update: never
         Relationships: []
       }
+      true_north_readiness_reviews: {
+        Row: import("./true-north-readiness").Review;
+        Insert: import("./true-north-readiness").ReviewInsert;
+        Update: never;
+        Relationships: [];
+      }
       client_brand_workspaces: {
         Row: {
           id: string
@@ -11725,6 +11731,11 @@ export type Database = {
       }
     }
     Views: {
+      true_north_readiness_latest: {
+        Row: import("./true-north-readiness").Review;
+        Relationships: [];
+      }
+
       client_growth_work: { Row: GrowthWork; Relationships: [] }
       portal_growth_work: { Row: GrowthWork; Relationships: [] }
       client_growth_rankings: { Row: GrowthRanking; Relationships: [] }
