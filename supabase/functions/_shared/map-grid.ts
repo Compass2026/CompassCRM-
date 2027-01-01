@@ -364,3 +364,75 @@ export function centerDescription(g: GridGeometry | null) {
     ? { isBusiness: false, noun: "scan center", label: g.center_label ?? "Market center" }
     : { isBusiness: true, noun: "business", label: "Business location" };
 }
+
+
+// Provider errors are not proof of unpaid failure. Only explicit, zero-cost,
+// pre-acceptance refusals with no task ID count as known rejected. Never expose
+// arbitrary provider messages, echoed credentials or payloads in the CRM.
+// https://docs.dataforseo.com/v3/appendix/errors/
+const DEFINITE_REFUSALS = new Set([40100, 40104, 40200, 40203, 40207, 40502, 40503, 40506]);
+export type MapPostReceipt = {
+  id: string;
+  state: "queued" | "failed" | "unknown";
+  task_id: string | null;
+  cost: number;
+  error: string | null;
+};
+const record = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : null;
+const numericStatus = (value: unknown): number | null =>
+  typeof value === "number" && Number.isInteger(value) && value >= 10000 && value < 70000 ? value : null;
+const hasId = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value.length <= 128 && /^[a-zA-Z0-9_-]+$/.test(value);
+const validCost = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+export function classifyMapPost(ids: string[], http: number | null, body: unknown): MapPostReceipt[] {
+  const unknown = (id: string, why: string): MapPostReceipt => ({
+    id, state: "unknown", task_id: null, cost: 0,
+    error: `Submission outcome unknown: ${why}; reconcile before retrying`,
+  });
+  const refused = (id: string, code: number): MapPostReceipt => ({
+    id, state: "failed", task_id: null, cost: 0,
+    error: `Provider definitively rejected submission (status ${code}); approval required before retrying`,
+  });
+  const json = record(body), status = numericStatus(json?.status_code);
+  const tasks = Array.isArray(json?.tasks) ? json.tasks.map(record) : null;
+  // Even a 4xx/5xx HTTP response is ambiguous absent an exact structured
+  // refusal and explicit no-cost/no-task evidence.
+  if (status !== null && DEFINITE_REFUSALS.has(status) && json?.cost === 0 &&
+      (json.tasks === null || (tasks?.length === 0)) && json.tasks_count === 0)
+    return ids.map((id) => refused(id, status));
+  if (http === null) return ids.map((id) => unknown(id, "transport timeout or failure"));
+  if (http < 200 || http > 299) return ids.map((id) => unknown(id, `HTTP ${http}`));
+  if (status !== 20000 || !tasks)
+    return ids.map((id) => unknown(id, status === null ? "malformed receipt" : `provider status ${status}`));
+  // Match exactly one echoed tag. Duplicate or foreign tags/IDs cannot
+  // silently bind to a different point. Valid receipts survive partial failure.
+  const known = new Set(ids);
+  const idCounts = new Map<string, number>();
+  for (const task of tasks) if (hasId(task?.id))
+    idCounts.set(task.id, (idCounts.get(task.id) ?? 0) + 1);
+  const foreign = tasks.some((task) => {
+    const tag = record(task?.data)?.tag;
+    return typeof tag !== "string" || !known.has(tag);
+  });
+  const replies = ids.map((id): MapPostReceipt => {
+    const matches = tasks.filter((task) => record(task?.data)?.tag === id);
+    if (matches.length !== 1) return unknown(id, matches.length ? "duplicate tag" : "missing tag");
+    const task = matches[0], code = numericStatus(task?.status_code);
+    if (code === 20100 && hasId(task?.id) && idCounts.get(task.id) === 1 && validCost(task?.cost))
+      return { id, state: "queued", task_id: task.id, cost: task.cost, error: null };
+    if (code !== null && DEFINITE_REFUSALS.has(code) && task?.id === null && task.cost === 0)
+      return refused(id, code);
+    return unknown(id, code === null ? "malformed task receipt" : `provider task status ${code} or invalid receipt`);
+  });
+  // An extraneous receipt might signify an additional unauthorized paid
+  // task. Hold all new spending even if valid known tags can still be queued.
+  const sum = replies.reduce((n, r) => n + r.cost, 0);
+  if (foreign || json?.tasks_count !== tasks.length || !validCost(json?.cost) || Math.abs(json.cost - sum) > 0.000001) {
+    return replies.map((r) => r.state === "queued"
+      ? { ...r, error: "Unmatched provider receipt; reconcile before further submission" } : r);
+  }
+  return replies;
+}

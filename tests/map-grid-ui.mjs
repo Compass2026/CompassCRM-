@@ -29,6 +29,8 @@ const marketLabel=`${marketAt.slice(0,10)} ${marketAt.slice(11,16)} UTC · compl
 runs.push({id:'market',profile_id:'profile2',started_at:marketAt,status:'complete',config:market,error:null},{id:'o1',profile_id:'other',started_at:'2026-10-14T01:00:00Z',status:'complete',config,error:null});
 const make=(cfg,pending,c=center)=>cfg.keywords.flatMap(k=>cfg.points.map((p,i)=>{const d=distanceMiles(c,p),queued=pending&&i%17===5;return{...p,id:`${k.id}-${i}`,keyword_id:k.id,keyword:k.keyword,point_index:i,state:queued?'queued':'complete',position:queued?null:d>4.5&&i%3===0?null:1+Math.floor(d*2),results:queued?null:[{place_id:'ChIJfixture',position:1+Math.floor(d*2),title:'Fixture Roofing',domain:'example.test'}],cost:.0006,error:null,checked_at:'2026-10-16T01:01:00Z'};}));
 const checks={dense:make(config,true),broad:make(broad,false),market:make(market,false,wichita)};
+// A provider receipt is unresolved: zero recorded cost is not proof of an uncharged check.
+Object.assign(checks.dense.find(c=>c.state==='queued'),{state:'unknown',cost:0,error:'Submission outcome unknown; reconcile before retrying'});
 const baseline=keywords.map(k=>({grid_config_id:'grid',keyword_id:k.id,recorded_at:'2026-09-24T14:00:00Z',points:broad.points.map(p=>({...p,position:2}))}));
 const unexpected=[];let starts=0;
 const user={id:teamId,email:'fixture@example.test',aud:'authenticated',role:'authenticated'};
@@ -74,6 +76,7 @@ try{
  assert.match(await card('Sampled points').innerText(),/153[\s\S]*Within 5 mi/);
  // Pending checks are labelled as pending, not as losses, and excluded from coverage.
  assert.match(await card('Checks completed').innerText(),/\d+ pending or unavailable/);
+ assert.match(await card('Data cost, whole scan').innerText(),/Total unknown[\s\S]*1 unresolved[\s\S]*reconciliation required/);
  await page.screenshot({path:`${shots}/dense-5mi.png`,fullPage:true});
  for(const [label,n] of [['1 mi',49],['2 mi',85],['Full scan',153],['1 mi',49]]){await radius(label).click();await count(n);assert.equal(await radius(label).getAttribute('aria-pressed'),'true');assert.match(await card('Sampled points').innerText(),new RegExp(`^Sampled points\\s+${n}`));}
  // Fitting the 1-mile view zooms well past the old zoom-13 cap, and markers carry readable numbers.

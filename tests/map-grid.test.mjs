@@ -5,6 +5,7 @@ import {
   validateGrid,
   mapTask,
   parseMapsTask,
+  classifyMapPost,
   gridMetrics,
   localGrid,
   withinRadius,
@@ -266,7 +267,7 @@ test("map-grid-sync v5 sizes every invocation by CPU, not wall clock", () => {
   const source = readFileSync("supabase/functions/map-grid-sync/index.ts", "utf8");
   const value = (name) =>
     Number(eval(source.match(new RegExp(`const ${name} = ([^;]+);`))[1]));
-  assert.match(source, /const VERSION = "map-grid-v5";/);
+  assert.match(source, /const VERSION = "map-grid-v6-guarded";/);
   const worst =
     Math.ceil(1000 / value("POST_BATCH")) * 62.5 + value("COLLECT_TOTAL") * (2000 / 370);
   assert.ok(worst <= 1500, `a full 1,000-check post plus the read cap costs ~${worst} ms`);
@@ -279,4 +280,34 @@ test("map-grid-sync v5 sizes every invocation by CPU, not wall clock", () => {
   const scheduler = source.slice(source.indexOf('if (body.mode === "weekly" || body.mode === "collect")'));
   assert.doesNotMatch(scheduler, /processRuns\(/);
   assert.match(scheduler, /mode: "start"/);
+});
+
+test("paid receipts require unique echoed tags, valid ID and cost; preserve valid partial receipts", () => {
+  const accept = (tag, id = "task-" + tag) => ({ status_code: 20100, id, cost: 0.0006, data: { tag } });
+  const envelope = (tasks) => ({ status_code: 20000, tasks_count: tasks.length,
+    cost: tasks.reduce((n, t) => n + (t.cost || 0), 0), tasks });
+  assert.deepEqual(classifyMapPost(["a", "b"], 200, envelope([accept("b"), accept("a")])).map((r) => [r.id,r.state,r.task_id]), [["a","queued","task-a"],["b","queued","task-b"]]);
+  const partial = classifyMapPost(["a", "b"], 200, envelope([accept("a")]));
+  assert.equal(partial[0].task_id, "task-a");
+  assert.equal(partial[1].state, "unknown");
+  assert.equal(classifyMapPost(["a"], 200, envelope([accept("a"),accept("a")]))[0].state, "unknown");
+  assert.ok(classifyMapPost(["a","b"], 200, envelope([accept("a","same"),accept("b","same")])).every((r) => r.state === "unknown"));
+  const foreign = classifyMapPost(["a"], 200, envelope([accept("a"),accept("foreign")]));
+  assert.equal(foreign[0].state, "queued");
+  assert.match(foreign[0].error,/Unmatched provider receipt/);
+  assert.equal(classifyMapPost(["a"], 200, envelope([{ ...accept("a"), cost: -1 }]))[0].state, "unknown");
+  assert.equal(classifyMapPost(["a"], 200, envelope([{ ...accept("a"), id: "" }]))[0].state, "unknown");
+});
+test("transport, malformed JSON, bare HTTP status and partial provider errors stay ambiguous", () => {
+  const cases = [[null, null], [401, {}], [503, null], [200,{ status_code: 50000, tasks: [], cost: 0, tasks_count: 0 }], [200,{ status_code: 40100, tasks: [], cost: 0 }]];
+  for (const [http, body] of cases) {
+    const [receipt] = classifyMapPost(["a"], http, body);
+    assert.equal(receipt.state,"unknown");
+    assert.equal(receipt.task_id,null);
+  }
+  const rejected = classifyMapPost(["a"], 401, {status_code: 40100, cost: 0, tasks_count: 0, tasks: null, status_message:"SECRET"});
+  assert.equal(rejected[0].state,"failed");
+  assert.doesNotMatch(rejected[0].error,/SECRET/);
+  const mixed = classifyMapPost(["a"], 200, {status_code: 20000, cost: 0, tasks_count: 1, tasks: [{data:{tag:"a"}, status_code:40506, cost:0, id:null}]});
+  assert.equal(mixed[0].state,"failed");
 });

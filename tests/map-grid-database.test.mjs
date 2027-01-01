@@ -30,6 +30,8 @@ test("grid migration replay, idempotency, budget guard and non-team isolation", 
     await db.exec(
       readFileSync("supabase/tests/sandbox/map_grid.test.sql", "utf8"),
     );
+    await db.exec(readFileSync("docs/map-grid-post-fence-candidate.sql", "utf8"));
+    await db.exec(readFileSync("supabase/tests/sandbox/map_grid_post_fence_candidate.test.sql", "utf8"));
   } finally {
     await db.close();
   }

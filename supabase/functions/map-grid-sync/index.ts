@@ -3,13 +3,15 @@ import {
   mapTask,
   parseMapsTask,
   validateGrid,
+  classifyMapPost,
+  type MapPostReceipt,
   type GridCheck,
   type GridConfig,
 } from "../_shared/map-grid.ts";
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 const BASE = "https://api.dataforseo.com/v3/serp/google/maps";
-const VERSION = "map-grid-v5";
+const VERSION = "map-grid-v6-guarded";
 // Per-invocation bounds (the collector runs every five minutes). Posting is
 // deferred safely: a planned check has cost nothing. Collection never creates
 // a paid task. The deadline keeps one invocation inside the Edge wall clock.
@@ -103,14 +105,14 @@ Deno.serve(async (req: Request) => {
         { error: "DataForSEO is not configured" },
         { status: 503 },
       );
-    const dfs = async (path: string, payload?: unknown) => {
+    const dfsGet = async (path: string) => {
       const response = await fetch(`${BASE}${path}`, {
-        method: payload ? "POST" : "GET",
+        method: "GET",
         headers: {
           Authorization: `Basic ${btoa(`${login}:${password}`)}`,
           "Content-Type": "application/json",
         },
-        ...(payload ? { body: JSON.stringify(payload) } : {}),
+        redirect: "error",
         signal: AbortSignal.timeout(20000),
       });
       if (!response.ok) throw Error(`DataForSEO HTTP ${response.status}`);
@@ -119,53 +121,32 @@ Deno.serve(async (req: Request) => {
         throw Error(`DataForSEO status ${json.status_code ?? "missing"}`);
       return json;
     };
-    if (body.mode === "discover") {
-      // Read-only identity lookup. Candidate identity must be reviewed before a profile is enabled.
-      const client = must(
-        await db
-          .from("clients")
-          .select("id,name,dba,website_url,phone")
-          .eq("id", body.client_id)
-          .single(),
-      );
-      if (!client) throw Error("Client not found");
-      const loc = must(
-        await db
-          .from("locations")
-          .select("lat,lng,city,state")
-          .eq("client_id", client.id)
-          .eq("is_physical_location", true)
-          .limit(1)
-          .single(),
-      );
-      if (!loc || loc.lat == null || loc.lng == null)
-        throw Error("Home coordinates missing");
-      const r = await dfs("/live/advanced", [
-        {
-          keyword: `${client.dba || client.name} ${loc.city} ${loc.state}`,
-          location_coordinate: `${loc.lat},${loc.lng},13z`,
-          language_code: "en",
-          depth: 100,
-        },
-      ]);
-      const task = r.tasks[0];
-      if (task?.status_code !== 20000) throw Error("Identity lookup failed");
-      return Response.json({
-        version: VERSION,
-        client,
-        cost: r.cost,
-        candidates: (task.result?.[0]?.items ?? [])
-          .filter((x: Record<string, unknown>) => x.type === "maps_search")
-          .slice(0, 10)
-          .map((x: Record<string, unknown>) => ({
-            place_id: x.place_id,
-            title: x.title,
-            url: x.url,
-            phone: x.phone,
-            address: x.address,
-          })),
-      });
-    }
+    // This endpoint is a paid live lookup, not read-only. Keep disabled until
+    // a separate, explicitly approved lookup budget is implemented.
+    if (body.mode === "discover")
+      return Response.json({ error: "Paid identity lookup held for approval" }, { status: 409 });
+    // A paid POST must possess an atomic DB reservation. Unknown transport
+    // outcomes remain unknown, without forwarding provider body or secrets.
+    const submit = async (checks: GridCheck[], config: GridConfig): Promise<MapPostReceipt[]> => {
+      const ids = checks.map((c) => c.id);
+      try {
+        const response = await fetch(`${BASE}/task_post`, {
+          method: "POST",
+          headers: {
+            Authorization: `Basic ${btoa(`${login}:${password}`)}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(checks.map((c) => mapTask(c, config.zoom, config.search_this_area ?? true))),
+          signal: AbortSignal.timeout(20000),
+          redirect: "error",
+        });
+        let json: unknown;
+        try { json = await response.json(); } catch { /* No trustworthy receipt. */ }
+        return classifyMapPost(ids, response.status, json);
+      } catch {
+        return classifyMapPost(ids, null, null);
+      }
+    };
     type Run = {
       id: string;
       config: GridConfig;
@@ -242,58 +223,47 @@ Deno.serve(async (req: Request) => {
           );
           return;
         }
-        let posted;
-        try {
-          posted = await dfs(
-            "/task_post",
-            batch.map((c) => mapTask(c, config.zoom, config.search_this_area ?? true)),
-          );
-        } catch {
-          must(
-            await db
-              .from("map_grid_checks")
-              .update({
-                state: "unknown",
-                error:
-                  "Submission outcome unknown; no automatic resubmission",
-              })
-              .in("id", ids)
-              .eq("state", "posting"),
-          );
-          continue;
+        // Only one global paid reservation can be outstanding. A missing
+        // migration or lost RPC response never authorizes a provider request.
+        const permit = must(await db.rpc("map_grid_authorize_post", {
+          p_run_id: run.id, p_lease: lease, p_check_ids: ids,
+        })) as { allowed: boolean; batch_id?: string; reason?: string };
+        if (permit?.allowed !== true || typeof permit.batch_id !== "string" || permit.batch_id.length === 0) {
+          must(await db.from("map_grid_checks").update({ state: "planned" })
+            .in("id", ids).eq("state", "posting"));
+          if (permit?.reason !== "busy")
+            must(await db.from("map_grid_runs").update({
+              error: `Paid grid submission held: ${permit?.reason ?? "guard_unavailable"}`,
+            }).eq("id", run.id));
+          return;
         }
-        // Echoed tags bind replies to checks, even if the provider changes result order.
-        for (const check of batch) {
-          const t = posted.tasks.find(
-            (t: { data?: { tag?: string } }) => t.data?.tag === check.id,
-          );
-          const accepted =
-            t?.status_code === 20100 && typeof t.id === "string";
-          must(
-            await db
-              .from("map_grid_checks")
-              .update({
-                state: accepted ? "queued" : t ? "failed" : "unknown",
-                task_id: accepted ? t.id : null,
-                cost: typeof t?.cost === "number" ? t.cost : 0,
-                error: accepted
-                  ? null
-                  : `Submission status ${t?.status_code ?? "missing"}`,
-              })
-              .eq("id", check.id),
-          );
+        // The only provably unspent completion: no fetch has started.
+        if (Date.now() > deadline || !(await holds(run, lease)) || Date.now() > deadline) {
+          must(await db.rpc("map_grid_finish_post", {
+            p_batch_id: permit.batch_id,
+            p_receipts: ids.map((id) => ({ id, state: "planned", task_id: null, cost: 0, error: null })),
+          }));
+          return;
         }
+        const receipts = await submit(batch, config);
+        // Receipt and circuit update are atomic. A lost write response leaves
+        // the reservation blocked (unless the DB already committed it).
+        must(await db.rpc("map_grid_finish_post", {
+          p_batch_id: permit.batch_id, p_receipts: receipts,
+        }));
+        if (receipts.some((r) => r.state !== "queued" || r.error !== null)) return;
+
       }
     };
     const collectCheck = async (run: Run, check: QueuedCheck) => {
       try {
-        const response = await dfs(
+        const response = await dfsGet(
           `/task_get/advanced/${encodeURIComponent(check.task_id)}`,
         );
-        const parsed = parseMapsTask(
-          response.tasks[0] ?? {},
-          run.config.target_place_id,
-        );
+        const task = response.tasks.length === 1 ? response.tasks[0] : null;
+        if (task?.id !== check.task_id || task?.data?.tag !== check.id)
+          throw Error("Provider result receipt does not match the queued check");
+        const parsed = parseMapsTask(task, run.config.target_place_id);
         if (parsed.pending) {
           must(
             await db
@@ -342,17 +312,21 @@ Deno.serve(async (req: Request) => {
       const expired =
         Date.now() - new Date(run.started_at).getTime() > EXPIRY_MS;
       if (!remaining || expired) {
-        if (expired)
-          must(
-            await db
-              .from("map_grid_checks")
-              .update({
-                state: "failed",
-                error: "Collection timed out after six hours",
-              })
-              .eq("run_id", run.id)
-              .in("state", ["planned", "posting", "queued"]),
-          );
+        if (expired) {
+          must(await db.from("map_grid_checks").update({
+            state: "unknown",
+            error: "Submission interrupted; provider reconciliation required",
+          }).eq("run_id", run.id).eq("state", "posting"));
+          must(await db.from("map_grid_checks").update({
+            state: "failed",
+            error: "Not submitted before six-hour expiry",
+          }).eq("run_id", run.id).eq("state", "planned"));
+          // Retain the accepted task's provider ID and cost for reconciliation.
+          must(await db.from("map_grid_checks").update({
+            state: "unknown",
+            error: "Accepted task collection timed out; reconcile provider receipt",
+          }).eq("run_id", run.id).eq("state", "queued"));
+        }
         const completed = states.filter((x) => x.state === "complete").length;
         must(
           await db
@@ -368,7 +342,7 @@ Deno.serve(async (req: Request) => {
               error:
                 completed === run.expected_checks
                   ? null
-                  : (reason ? `${reason}. ` : "") +
+                  : (reason ? `${reason}. ` : "") + (states.some((s) => s.state === "unknown" || (expired && ["posting", "queued"].includes(s.state))) ? "Provider reconciliation required. " : "") +
                     "Some checks did not complete; missing checks are not ranking losses",
             })
             .eq("id", run.id),
@@ -383,7 +357,7 @@ Deno.serve(async (req: Request) => {
     // Works the given running runs: post all planned checks (oldest run first),
     // then share one bounded collection budget fairly. Only ever called with
     // one run now; the multi-run fairness and COLLECT_TOTAL stay as defence.
-    // A failure in one run is recorded on that run and never stops the others.
+    // Collection remains independent; a submission anomaly halts further paid posts globally.
     const processRuns = async (runIds: string[]): Promise<Outcome[]> => {
       const deadline = Date.now() + WORK_MS;
       const outcomes = new Map<string, Outcome>();
@@ -538,6 +512,8 @@ Deno.serve(async (req: Request) => {
           .single(),
       );
       validateGrid(profile as GridConfig);
+      const gate = must(await db.rpc("map_grid_post_status", { p_profile_id: profileId })) as { allowed: boolean; reason?: string };
+      if (gate?.allowed !== true) throw Error(`Paid grid submission held: ${gate?.reason ?? "guard_unavailable"}`);
       const { data, error } = await db.rpc("map_grid_start", {
         p_profile_id: profileId,
         p_request_key: key,
@@ -686,6 +662,7 @@ Deno.serve(async (req: Request) => {
             .select("id,profile_id,request_key")
             .eq("status", "running")
             .lt("lease_until", new Date().toISOString())
+            .order("lease_until")
             .order("started_at")
             .limit(MAX_RUNS),
         ) as Due[] | null;
