@@ -59,6 +59,10 @@ export type Registration = {
   rejectionReason: string | null;
   editAllowed: boolean | null;
   submittedAt: string | null;
+  // Only populated by the toll-free verification resource.
+  accountSid?: string | null;
+  tollFreePhoneNumberSid?: string | null;
+  useCaseCategories?: string[];
 };
 
 export interface ProvisioningProvider {

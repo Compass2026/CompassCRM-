@@ -117,13 +117,14 @@ test("a Messaging Service is created with its inbound and status webhooks, inbou
 
 test("toll-free verification and customer profile reads", async () => {
   const f = fakeFetch([
-    { status: 200, body: { sid: "HHx", status: "TWILIO_REJECTED", error_code: 30513, rejection_reason: "Opt-in", edit_allowed: true, date_created: "2026-10-01T00:00:00Z" } },
+    { status: 200, body: { sid: "HHx", account_sid: "ACtest", tollfree_phone_number_sid: "PNtest", use_case_categories: ["CUSTOMER_CARE"], status: "TWILIO_REJECTED", error_code: 30513, rejection_reason: "Opt-in", edit_allowed: true, date_created: "2026-10-01T00:00:00Z" } },
     { status: 200, body: { sid: "BUx", status: "in-review" } },
   ]);
   const t = createTwilioProvider(f.fn);
   const tfv = await t.fetchTollFreeVerification(SUB, "HHx");
   assert.deepEqual([tfv.rawStatus, tfv.rejectionCode, tfv.editAllowed], ["TWILIO_REJECTED", "30513", true]);
   assert.equal(f.calls[0].url, "https://messaging.twilio.com/v1/Tollfree/Verifications/HHx");
+  assert.deepEqual([tfv.accountSid,tfv.tollFreePhoneNumberSid,tfv.useCaseCategories],["ACtest","PNtest",["CUSTOMER_CARE"]]);
   const cp = await t.fetchCustomerProfile(SUB, "BUx");
   assert.equal(cp.rawStatus, "in-review");
   assert.equal(f.calls[1].url, "https://trusthub.twilio.com/v1/CustomerProfiles/BUx");

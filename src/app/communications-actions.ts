@@ -148,7 +148,7 @@ export async function updateConversationAction(clientId: string, conversationId:
 
 // ── Numbers and the Twilio account (through the communications function) ──
 const FUNCTION_MODES = ["check_parent", "create_subaccount", "link_subaccount", "create_messaging_service", "search_numbers",
-  "purchase_number", "link_number", "attach_number", "sync_compliance"] as const;
+  "purchase_number", "link_number", "attach_number", "sync_compliance", "verify_tollfree_binding"] as const;
 export type FunctionMode = typeof FUNCTION_MODES[number];
 export type FunctionResult = { ok: boolean; message: string; data?: Record<string, unknown> };
 
@@ -162,6 +162,7 @@ const DONE: Record<FunctionMode, string> = {
   link_number: "Number linked.",
   attach_number: "Number added to the Messaging Service.",
   sync_compliance: "Synced with Twilio.",
+  verify_tollfree_binding: "Checked toll-free sender identity against Twilio.",
 };
 
 export async function communicationsFunctionAction(clientId: string, mode: FunctionMode, payload: Record<string, string> = {}): Promise<FunctionResult> {
@@ -172,6 +173,10 @@ export async function communicationsFunctionAction(clientId: string, mode: Funct
   revalidatePath(path(clientId), "layout");
   const b = r.body ?? {};
   if (r.status === null) return { ok: false, message: "Could not reach the communications service. Check Twilio before retrying a purchase." };
+  if (r.status === 200 && mode === "verify_tollfree_binding") {
+    const verified = b.verified === true;
+    return { ok: verified, message: verified ? "Twilio confirms this approved customer-care registration matches the selected sender and account. No settings changed." : "Sender binding not verified. Keep automated texting off; no settings changed.", data: b };
+  }
   if (r.status === 200) return { ok: true, message: DONE[mode], data: b };
   if (r.status === 207) return { ok: false, message: `Partly done: ${String(b.detail ?? "the subaccount's API key could not be created. Use “Store the subaccount's key and token again” to finish.")}`, data: b };
   if (r.status === 403 && b.code === "admin_only") return { ok: false, message: "Only a Compass admin can do this." };

@@ -67,11 +67,11 @@ import {
 
 export const HANDLER_VERSION = 4;
 export const MODES = [
-  "version", "send", "search_numbers", "sync_compliance", "check_parent", "create_subaccount", "link_subaccount",
+  "version", "send", "search_numbers", "sync_compliance", "verify_tollfree_binding", "check_parent", "create_subaccount", "link_subaccount",
   "create_messaging_service", "purchase_number", "link_number", "attach_number",
 ] as const;
 type Mode = typeof MODES[number];
-const ADMIN_MODES: Mode[] = ["check_parent", "create_subaccount", "link_subaccount", "create_messaging_service",
+const ADMIN_MODES: Mode[] = ["verify_tollfree_binding", "check_parent", "create_subaccount", "link_subaccount", "create_messaging_service",
   "purchase_number", "link_number", "attach_number"];
 
 export type Caller = "none" | { member: string | null; role: string | null };
@@ -354,6 +354,7 @@ export function createCommunications(deps: {
       case "link_number": return linkNumber(clientId, sub, body!);
       case "attach_number": return attachNumber(clientId, sub, body!);
       case "sync_compliance": return syncCompliance(clientId, sub);
+      case "verify_tollfree_binding": return verifyTollFreeBinding(clientId, sub, body!);
     }
     return reply(400, { error: "unsupported mode" });
   }
@@ -457,6 +458,39 @@ export function createCommunications(deps: {
     const n = await store.number(clientId, id);
     if (!n) return reply(404, { error: "no such number for this client" });
     return reply(200, { number_sid: n.provider_phone_number_sid, ...(await attachTo(clientId, sub, n.provider_phone_number_sid, n.phone_number_e164)) });
+  }
+
+  // Read-only evidence: do not update compliance or number records, and do
+  // not return provider identifiers, contact fields, or credentials. Both
+  // objects must be independently traced to the selected client in the DB.
+  async function verifyTollFreeBinding(clientId: string, sub: SubaccountCredential, body: Json): Promise<Response> {
+    const profileId = String(body.profile_id ?? "");
+    const numberId = String(body.number_id ?? "");
+    if (!UUID.test(profileId) || !UUID.test(numberId)) return reply(400, { code: "invalid_selection" });
+    const profile = (await store.registrations(clientId)).find((r) => r.id === profileId && r.profile_type === "toll_free_verification");
+    const number = await store.number(clientId, numberId);
+    if (!profile?.provider_profile_sid || !/^HH[0-9a-f]{32}$/i.test(profile.provider_profile_sid) || !number || number.status !== "active" || !NUMBER_SID.test(number.provider_phone_number_sid) || !isUsTollFree(number.phone_number_e164)) {
+      return reply(409, { code: "binding_not_ready" });
+    }
+    try {
+      const reg = await provider.fetchTollFreeVerification(sub, profile.provider_profile_sid);
+      const actual = await provider.fetchNumber(sub, number.provider_phone_number_sid);
+      const evidence = {
+        verification_matches: sameSid(reg.sid, profile.provider_profile_sid),
+        verification_account_matches: sameSid(reg.accountSid, sub.accountSid),
+        verification_number_matches: sameSid(reg.tollFreePhoneNumberSid, number.provider_phone_number_sid),
+        number_account_matches: sameSid(actual.accountSid, sub.accountSid),
+        number_sid_matches: sameSid(actual.sid, number.provider_phone_number_sid),
+        number_e164_matches: actual.phoneNumber === number.phone_number_e164,
+        sms_capable: actual.sms === true,
+        approved: reg.rawStatus === "TWILIO_APPROVED",
+        customer_care: reg.useCaseCategories?.includes("CUSTOMER_CARE") === true,
+      };
+      return reply(200, { verified: Object.values(evidence).every(Boolean), evidence, provider_status: reg.rawStatus });
+    } catch (e) {
+      // No raw provider response, fields or exception text returned.
+      return reply(424, { code: e instanceof ProviderError ? "provider_refused" : "provider_unreachable", verified: false });
+    }
   }
 
   async function syncCompliance(clientId: string, sub: SubaccountCredential): Promise<Response> {
