@@ -190,6 +190,8 @@ export function createTwilioProvider(fetchImpl: FetchLike): ProvisioningProvider
         sid: String(j.sid), rawStatus: str(j.status), rejectionCode: str(j.error_code),
         rejectionReason: str(j.rejection_reason), editAllowed: typeof j.edit_allowed === "boolean" ? j.edit_allowed : null,
         submittedAt: str(j.date_created),
+        accountSid: str(j.account_sid), tollFreePhoneNumberSid: str(j.tollfree_phone_number_sid),
+        useCaseCategories: Array.isArray(j.use_case_categories) ? j.use_case_categories.filter((v): v is string => typeof v === "string") : [],
       };
     },
 

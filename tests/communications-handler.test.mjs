@@ -164,7 +164,7 @@ function fakeTwilio(o = {}) {
       if (o.sendError) throw o.sendError;
       return { sid: "SM" + "e".repeat(32), status: "queued", errorCode: null, errorMessage: null };
     },
-    async fetchTollFreeVerification(cred, sid) { rec("fetchTollFreeVerification", cred, { sid }); return { sid, rawStatus: "TWILIO_REJECTED", rejectionCode: "30513", rejectionReason: "Opt-in not shown", editAllowed: true, submittedAt: "2026-10-01T00:00:00Z" }; },
+    async fetchTollFreeVerification(cred, sid) { rec("fetchTollFreeVerification", cred, { sid }); return { sid, rawStatus: "TWILIO_REJECTED", rejectionCode: "30513", rejectionReason: "Opt-in not shown", editAllowed: true, submittedAt: "2026-10-01T00:00:00Z", ...(o.verification ?? {}) }; },
     async fetchCustomerProfile(cred, sid) { rec("fetchCustomerProfile", cred, { sid }); return { sid, rawStatus: "twilio-approved", rejectionCode: null, rejectionReason: null, editAllowed: null, submittedAt: null }; },
   };
 }
@@ -536,4 +536,28 @@ test("a client without its subaccount key in Vault is told so; no parent fallbac
   assert.equal(r.status, 412);
   assert.equal(r.body.code, "subaccount_key_missing");
   assert.equal(twilio.calls.length, 0);
+});
+
+const bindingReq = { mode: "verify_tollfree_binding", client_id: CLIENT, profile_id: uuid(60), number_id: uuid(50) };
+const verificationProof = { rawStatus: "TWILIO_APPROVED", accountSid: SUB, tollFreePhoneNumberSid: "PN" + "5".repeat(32), useCaseCategories: ["CUSTOMER_CARE"] };
+test("sender binding verification uses the selected tenant profile and real number GET only", async () => {
+  const { call, store, twilio } = setup({ verification: verificationProof });
+  const result = await call("jwt-admin", bindingReq);
+  assert.equal(result.status, 200); assert.equal(result.body.verified, true);
+  assert.equal(store.s.rpcs.length, 0); assert.equal(store.s.vaultWrites.length, 0);
+  assert.deepEqual(twilio.calls.map(x => x.name), ["fetchTollFreeVerification", "fetchNumber"]);
+  assert.ok(!result.text.includes(SUB)); assert.ok(!result.text.includes(SUB_SECRET));
+});
+test("sender binding verifies no missing, wrong-tenant or different-number evidence", async () => {
+  for (const verification of [undefined,{...verificationProof,accountSid:SUB_OTHER},{...verificationProof,tollFreePhoneNumberSid:"PN"+"6".repeat(32)},{...verificationProof,useCaseCategories:["MARKETING"]},{...verificationProof,rawStatus:"IN_REVIEW"}]) {
+    const { call, store } = setup({ verification });
+    assert.equal((await call("jwt-admin", bindingReq)).body.verified,false);
+    assert.equal(store.s.rpcs.length,0);
+  }
+  const { call, twilio } = setup({ verification:verificationProof });
+  assert.equal((await call("jwt-member",bindingReq)).status,403);
+  assert.equal((await call("jwt-stranger",bindingReq)).status,403);
+  assert.equal((await call("",bindingReq)).status,401);
+  assert.equal((await call("jwt-admin",{...bindingReq,client_id:OTHER})).status,409);
+  assert.equal(twilio.calls.length,0);
 });

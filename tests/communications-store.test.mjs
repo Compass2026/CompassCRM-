@@ -66,3 +66,11 @@ test("twilio-webhook reads the Auth Token through the same RPC", async () => {
   assert.equal(await createWebhookStore(fakeSupabase({ data: { auth_token: null }, error: null })).authToken(SID), null);
   await assert.rejects(createWebhookStore(fakeSupabase({ data: null, error: { message: "x" } })).authToken(SID), /vault_read/);
 });
+
+// Match the deployed Communications guard; do not reopen unmanaged clients on a later release.
+test("communications client lookup keeps the deployed service scope restriction", async () => {
+  const calls=[];
+  const db={from(t){calls.push(["from",t]);return this},select(s){calls.push(["select",s]);return this},eq(k,v){calls.push(["eq",k,v]);return this},in(k,v){calls.push(["in",k,v]);return this},async maybeSingle(){return {data:null,error:null}}};
+  assert.equal(await createCommsStore(db).client("example"),null);
+  assert.deepEqual(calls.at(-1),["in","service_scope",["full","map_tracking"]]);
+});

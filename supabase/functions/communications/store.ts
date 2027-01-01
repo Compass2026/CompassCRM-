@@ -56,7 +56,7 @@ export function createStore(supabase: Client) {
     },
 
     async client(id: string) {
-      const { data, error } = await supabase.from("clients").select("id, name, status").eq("id", id).maybeSingle();
+      const { data, error } = await supabase.from("clients").select("id, name, status").eq("id", id).in("service_scope",["full","map_tracking"]).maybeSingle();
       if (error) throw new Error(error.message);
       return data ?? null;
     },

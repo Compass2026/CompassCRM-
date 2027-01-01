@@ -103,6 +103,12 @@ export default async function CompliancePage({ params }: { params: Promise<{ cli
                       </div>
                     )}
 
+                    {type === "toll_free_verification" && r.provider_profile_sid && setup.primary?.is_primary && setup.primary.sms_enabled && setup.primary.number_type === "toll_free" && (
+                      <div className="rounded-lg border p-3 space-y-2">
+                        <p className="text-sm">Verify the registration against the primary SMS sender: {formatPhone(setup.primary.phone_number_e164)}. Read-only; no number or registration change.</p>
+                        <FunctionButton clientId={clientId} mode="verify_tollfree_binding" payload={{ profile_id: r.id, number_id: setup.primary.id }} label="Verify sender binding" />
+                      </div>
+                    )}
                     <details className="rounded-lg border p-3">
                       <summary className="cursor-pointer text-sm font-medium">Details for the submission</summary>
                       <div className="pt-3">
