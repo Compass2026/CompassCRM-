@@ -1,0 +1,21 @@
+# BHG Website Lead Actions — private rehearsal candidate
+Base main: de3e782869969765e53060390b9c280c9ce34c3a (2027-01-01).
+This is not a production migration, preview release, or activation.
+
+## What this candidate does
+- Uses the existing authenticated BHG manager workspace, canonical website intake, staff pilot, and tenant/assignment revision guards; no separate CRM or duplicate lead records.
+- Owner-approved future activation remains two gates: app flag COMPASS_CONNECT_BHG_WEBSITE_AUTOMATION_ENABLED=1, and an exact tenant/private DB settings row, off by default. No rows, grants, flag, triggers or live changes are provisioned by this candidate.
+- For a verified fresh website receipt (one actual website receive event, enabled allowlisted source, receipt age <=24h and after explicit activation), manager chooses genuine buyer / vendor / test / spam. A known test marker or linked/test source review cannot be classified as buyer. No history/backfill. A real new buyer gets a canonical existing assigned owner or the valid existing manager if unassigned, and a single internal 60-minute target measured from receipt, not classification.
+- Manager sees review and follow-up state in lead detail and bounded latest-50 work list. A new reply, closed/contacted lead, opted-out recipient, assignment/activation/source change or inactive assignee holds the existing follow-up. A failed prior outbound attempt is visible as needs manual response, never a resend. Recipient reply checks are conservative phone-level after receipt across same tenant.
+- Customer-care acknowledgment is only a private inert intent flag: exact form consent receipt and current matching consent, disclosure version, approved template and exact active sender bindings. No message body, message row, enqueue, Twilio send, notification job or automatic external call. Existing owner SMS/email notification flow is untouched.
+- No missed-call textback or timed customer message/drip implementation. Later phases require actual terminal linked child call status, no voicemail/unknown inference, explicit recipient consent, approved template, a transactional send-time fence and provider receipt deduplication. No auto-retry on uncertain or failed provider attempt. No marketing messaging or staff invitations.
+
+## Live readiness gap
+The approved BHG toll-free verification profile (CUSTOMER_CARE, TWILIO_APPROVED, no restriction) is recorded, but the current CRM profile has a NULL communication_number_id. The active primary BHG sender has no exact linked verification profile. Existing approved manual two-way SMS works; this does not establish exact sender association for an automated customer-care intent. Reconcile provider identity and associate the exact existing profile only after authorized verification; do not re-register or change the sender blindly. The draft intentionally fails closed for unlinked status. The internal classification and assignment remain independent of the external-sender gate.
+
+## Test & release checklist
+1. Run the new local PGlite test with fictional records and the exact existing live function definitions for canonical staff validity, locking and assignment as read-only source (no production data). The test fixture must never be applied to production.
+2. Full repo compile/lint and targeted regressions; separate isolated PostgreSQL & authenticated UI rehearsal using actual staff pilot schema and RLS. Verify review/queue on manager only, anonymous/rep denial, no duplicate effects; inactive/closed/suppression and role changes. Confirm no production flag, settings, trigger or writes.
+3. Confirm exact current form disclosure wording, sender registration association, and approved care template with appropriate authority before any real acknowledgment dispatch design; a generic intent is not authorization to send.
+4. Present exact tested release scope for Tom. A disabled draft deployment and a tenant-specific activation are separate decisions. First activation not to replay existing lead or test. Owner approves a separately named test inquiry; no real buyer messaging.
+5. Independent QA and production verification; preserve manual texting and owner alert behavior, track response/accountability and distinguish raw, qualified and test leads. Roll back by disabling app and tenant gates; not by deleting records.

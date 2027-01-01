@@ -1,7 +1,8 @@
 import type {Metadata} from "next";
 import {notFound} from "next/navigation";
 import Link from "next/link";
-import {BHGStaffSession,bhgStaffRoster,bhgStaffReadiness,bhgStaffScore,bhgStaffRehearsal} from "@/lib/connect-bhg-staff";
+import {BHGStaffSession,bhgStaffRoster,bhgStaffReadiness,bhgStaffScore,bhgStaffRehearsal,bhgWebsiteAutomationQueue} from "@/lib/connect-bhg-staff";
+import {formatConnectWhen} from "@/lib/connect-business-time";
 import {assignStaffLead,stageRoster} from "./actions";
 export const metadata:Metadata={title:"Compass Connect | BHG sales team",robots:{index:false,follow:false}};
 const card="rounded-2xl border border-[#bcd1e8] bg-white p-5 shadow-sm";
@@ -17,6 +18,7 @@ export default async function StaffPage({params,searchParams}:{params:Promise<{c
   const {saved,issue}=await searchParams;
   const manager=scope.role==="manager";
   const score=manager?await bhgStaffScore(supabase,clientId):null;
+  const actions=manager?await bhgWebsiteAutomationQueue(supabase,clientId):null;
   const roster=manager?await bhgStaffRoster(supabase,clientId):[];
   const unassigned=scope.rows.filter(r=>!r.assigned_member_id);
   const needsReassign=scope.rows.filter(r=>r.assigned_member_id&&!r.assignee_active);
@@ -39,6 +41,15 @@ export default async function StaffPage({params,searchParams}:{params:Promise<{c
       <h3 className="mt-6 text-xl font-bold">Propose a rep seat</h3><p className="text-sm">This is a roster proposal only. No invite or login will be created.</p>
       <form className="mt-3 flex flex-wrap gap-3" action={stageRoster.bind(null,clientId,crypto.randomUUID())}><label className="flex-1 font-bold">Display name<input name="name" className="mt-1 block w-full rounded-lg border border-slate-400 p-3" required minLength={2} maxLength={100}/></label><input name="role" type="hidden" value="rep"/><button className={btn}>Propose rep</button></form>
       <ul className="mt-3 divide-y">{score.roster_requests.map(m=><li key={m.id} className="py-2"><strong>{m.name} · {m.role}</strong> — {m.state==="proposed_only"?"Proposed only":m.state==="linked_active"?"Linked and active":"Linked, disabled"}</li>)}</ul></>:<p>Scorecard unavailable; no numbers inferred.</p>}
+    </section>}
+    {actions&&<section className={card} aria-label="Website lead actions"><h2 className="text-2xl font-bold">Website lead actions</h2>
+      <p className="mt-2 text-sm">Latest 50 eligible reviews and internal follow-ups only. No customer messages sent.</p>
+      {actions.length===0?<p className="mt-2">No eligible items in this view.</p>:<ul className="mt-3 divide-y">{actions.map(({inquiry_id,review})=>{
+       const row=scope.rows.find(r=>r.id===inquiry_id);
+       const description="state" in review?review.state==="not_classified"?"Needs buyer classification":"Review unavailable":
+          (review.followup_state.replaceAll("_"," ")+(review.due_at?" · "+formatConnectWhen(review.due_at):""));
+       return <li key={inquiry_id} className="py-3 flex flex-wrap items-center justify-between gap-2"><div><strong>{row?.name??"Website inquiry"}</strong><p className="text-sm capitalize">{description}</p></div><Link className="underline font-semibold min-h-11 inline-flex items-center" href={"/connect-bhg-team/"+clientId+"/"+inquiry_id}>Open lead</Link></li>
+      })}</ul>}
     </section>}
     <section className={card} aria-label={manager?"Team lead queue":"My lead queue"}><h2 className="text-xl font-bold">{manager?"Team lead queue":"My lead queue"}</h2>
       {scope.rows.length===0?<p className="mt-4">No assigned leads yet.</p>:<ul className="divide-y divide-[#DCEEFF]">{scope.rows.map(row=>

@@ -1,6 +1,6 @@
 "use server";
 import {redirect} from "next/navigation";
-import {candidateRpc,requireBHGStaffDetail} from "@/lib/connect-bhg-staff";
+import {bhgWebsiteAutomationEnabled,candidateRpc,requireBHGStaffDetail} from "@/lib/connect-bhg-staff";
 import {isUuid} from "@/lib/tasks";
 function text(form:FormData,key:string){const value=form.get(key);return typeof value==="string"?value.trim():"";}
 function day(value:string){return /^\d{4}-\d{2}-\d{2}$/.test(value)?value:null;}
@@ -54,4 +54,17 @@ export async function saveStaffSale(clientId:string,inquiryId:string,assignment:
  const {error}=await candidateRpc(supabase,"connect_product_staff_sale",{p_client:clientId,p_inquiry:inquiryId,p_assignment:assignment,p_request:request,p_revision:revision,p_status:status,p_changed:statusChanged,p_stage:stage,p_estimate:estimate,p_agreed:agreed,p_reason:reason,p_outcome:outcome,p_distinct:distinct});
  if(error)redirect(path+"?issue="+issues(error));
  redirect(path+"?saved=sale");
+}
+
+export async function classifyWebsiteAutomation(clientId:string,inquiryId:string,assignment:number,receipt:string,request:string,form:FormData){
+ if(!bhgWebsiteAutomationEnabled())redirect(pathFor(clientId,inquiryId)+"?issue=automation_held");
+ const {supabase,detail,path}=await verifyRequest(clientId,inquiryId,assignment,request);
+ const category=text(form,"category");
+ if(detail.role!=="manager"||!isUuid(receipt)||!["customer_inquiry","vendor","test","spam"].includes(category))
+  redirect(path+"?issue=automation_held");
+ const response=await candidateRpc(supabase,"connect_bhg_website_automation_classify",{
+  p_client:clientId,p_inquiry:inquiryId,p_receipt:receipt,p_category:category,p_request:request
+ });
+ if(response.error)redirect(path+"?issue=automation_held");
+ redirect(path+"?saved=automation");
 }

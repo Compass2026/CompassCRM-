@@ -1,18 +1,20 @@
 import type {Metadata} from "next";
 import Link from "next/link";
-import {requireBHGStaffDetail,bhgStaffRehearsal} from "@/lib/connect-bhg-staff";
+import {requireBHGStaffDetail,bhgStaffRehearsal,bhgWebsiteAutomationStatus} from "@/lib/connect-bhg-staff";
 import {businessDay,businessZoneLabel,formatConnectWhen} from "@/lib/connect-business-time";
-import {addStaffNote,saveStaffFollowup,saveStaffSale} from "./actions";
+import {addStaffNote,classifyWebsiteAutomation,saveStaffFollowup,saveStaffSale} from "./actions";
 export const metadata:Metadata={title:"Compass Connect | BHG lead detail",robots:{index:false,follow:false}};
 const card="rounded-2xl border border-[#bcd1e8] bg-white p-5 shadow-sm";
 const input="mt-1 block min-h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2";
 const btn="min-h-11 rounded-xl bg-[#E65C16] px-4 py-2 font-bold text-[#112847] hover:bg-[#ffac78]";
 const issues:Record<string,string>={changed:"This lead or assignment changed. Review the latest saved record and try again.",invalid:"Check the form and try again.",unavailable:"This action is unavailable.",duplicate:"A possible repeat-contact sale needs review by a manager. No sale was recorded.",manager_review:"Only a manager may correct a previously closed sale. No sale was changed."};
-const savedLabels:Record<string,string>={note:"Note saved",followup:"Follow-up saved",sale:"Sales saved"};
+const savedLabels:Record<string,string>={note:"Note saved",followup:"Follow-up saved",sale:"Sales saved",automation:"Classification saved. No message sent."};
+const ackLabels:Record<string,string>={inert_intent_only:"Care acknowledgment staged for review",not_buyer:"No acknowledgment for non-buyer",no_exact_form_care_consent:"No matching form-specific care consent",sender_not_ready:"Sender registration or binding not verified",template_or_sender_not_approved:"Template or sender not approved",opted_out:"Recipient opted out",inbound_reply_received:"Recipient already replied",outbound_attempt_failed:"Prior attempt failed; manual review required",outbound_already_attempted:"Prior outbound attempt exists",repeat_contact_review:"Repeat contact requires review",assignment_changed:"Assignment changed",assignee_inactive:"Assigned staff member is inactive or no longer authorized",source_or_activation_changed:"Source or activation changed",lead_not_new:"Lead no longer new",disabled:"Automation disabled",no_contact_phone:"No matched contact and phone",test_or_linked:"Test or linked lead"};
 function amount(value:number|null|undefined){return value==null?"":(value/100).toFixed(2);}
 export default async function StaffLeadDetail({params,searchParams}:{params:Promise<{clientId:string;inquiryId:string}>;searchParams:Promise<{saved?:string;issue?:string}>}){
  const {clientId,inquiryId}=await params;
- const {detail:d}=await requireBHGStaffDetail(clientId,inquiryId);
+ const {detail:d,supabase}=await requireBHGStaffDetail(clientId,inquiryId);
+ const automation=d.role==="manager"?await bhgWebsiteAutomationStatus(supabase,clientId,inquiryId):null;
  const {saved,issue}=await searchParams;
  const active=d.followup!==null&&d.followup.action!=="completed";
  // The database returns its business-local date, matching sale validation.
@@ -30,7 +32,7 @@ export default async function StaffLeadDetail({params,searchParams}:{params:Prom
   </header>
   <p className="rounded-xl border border-orange-300 bg-[#FFE7D2] p-4 text-sm">{bhgStaffRehearsal()?"Fictional workspace · isolated rehearsal saves.":"BHG sales workspace · canonical records."} No provider messages, payments or notifications.</p>
   {saved&&savedLabels[saved]&&<p role="status" className="rounded-xl bg-green-100 p-4 font-semibold">{savedLabels[saved]}</p>}
-  {issue&&<p role="alert" className="rounded-xl bg-orange-100 p-4 font-semibold">{issues[issue]??"Unable to save."}</p>}
+  {issue&&<p role="alert" className="rounded-xl bg-orange-100 p-4 font-semibold">{issue==="automation_held"?"Automation held; review source, receipt, lead status or permissions. No message sent.":issues[issue]??"Unable to save."}</p>}
   <section className={card} aria-label="Lead details">
    <h2 className="text-xl font-bold">Lead details</h2>
    <dl className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -41,6 +43,18 @@ export default async function StaffLeadDetail({params,searchParams}:{params:Prom
    </dl>
    <h3 className="mt-4 font-semibold">Inquiry</h3><p className="mt-1 whitespace-pre-wrap break-words">{d.message}</p>
   </section>
+  {automation&&(!("state" in automation)||automation.state!=="disabled")&&<section className={card} aria-label="Website lead actions">
+   <h2 className="text-xl font-bold">Website lead actions</h2>
+   <p className="mt-2 text-sm">Review the buyer identity before assigning a response target. Customer acknowledgment is a draft intent only and cannot send from this workflow.</p>
+   {"state" in automation?automation.state==="not_classified"?<form className="mt-3 space-y-3" action={classifyWebsiteAutomation.bind(null,clientId,inquiryId,d.assignment_revision,automation.receipt_id,crypto.randomUUID())}>
+    <label className="block font-semibold">Classify inquiry<select name="category" className={input} required defaultValue=""><option value="" disabled>Choose one</option><option value="customer_inquiry">Genuine customer inquiry</option><option value="vendor">Vendor / solicitation</option><option value="test">Internal test</option><option value="spam">Spam</option></select></label>
+    <button className={btn} type="submit">Save classification</button>
+   </form>:<p className="mt-3 text-sm">No eligible new website receipt. Existing actions remain unchanged.</p>:
+    <div className="mt-3 space-y-1 text-sm"><p>Classification: {automation.category.replaceAll("_"," ")}</p>
+     <p>Response target: {automation.due_at?formatConnectWhen(automation.due_at,d.time_zone):"Not applicable"} ({automation.followup_state.replaceAll("_"," ")})</p>
+     <p>Acknowledgment: {ackLabels[automation.ack_reason]??"Held for review"} — not sent.</p>
+    </div>}
+  </section>}
   <section className={card} aria-label="Lead notes"><h2 className="text-xl font-bold">Notes</h2>
    {d.notes.length===0?<p className="mt-2">No notes recorded.</p>:<ul className="mt-3 divide-y divide-[#DCEEFF]">{d.notes.map(n=><li key={n.id} className="py-3"><p className="text-sm font-semibold">{n.author_name} · {formatConnectWhen(n.created_at,d.time_zone)}</p><p className="mt-1 whitespace-pre-wrap break-words">{n.body}</p></li>)}</ul>}
    <p className="mt-2 text-xs">Latest {Math.min(100,d.notes.length)} notes. Notes are immutable and do not send messages.</p>
