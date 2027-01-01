@@ -9,7 +9,7 @@ const input="mt-1 block min-h-11 w-full min-w-0 rounded-xl border border-slate-3
 const btn="min-h-11 rounded-xl bg-[#E65C16] px-4 py-2 font-bold text-[#112847] hover:bg-[#ffac78]";
 const issues:Record<string,string>={changed:"This lead or assignment changed. Review the latest saved record and try again.",invalid:"Check the form and try again.",unavailable:"This action is unavailable.",duplicate:"A possible repeat-contact sale needs review by a manager. No sale was recorded.",manager_review:"Only a manager may correct a previously closed sale. No sale was changed."};
 const savedLabels:Record<string,string>={note:"Note saved",followup:"Follow-up saved",sale:"Sales saved",automation:"Classification saved. No message sent."};
-const ackLabels:Record<string,string>={inert_intent_only:"Care acknowledgment staged for review",not_buyer:"No acknowledgment for non-buyer",no_exact_form_care_consent:"No matching form-specific care consent",sender_not_ready:"Sender registration or binding not verified",template_or_sender_not_approved:"Template or sender not approved",opted_out:"Recipient opted out",inbound_reply_received:"Recipient already replied",outbound_attempt_failed:"Prior attempt failed; manual review required",outbound_already_attempted:"Prior outbound attempt exists",repeat_contact_review:"Repeat contact requires review",assignment_changed:"Assignment changed",assignee_inactive:"Assigned staff member is inactive or no longer authorized",source_or_activation_changed:"Source or activation changed",lead_not_new:"Lead no longer new",disabled:"Automation disabled",no_contact_phone:"No matched contact and phone",test_or_linked:"Test or linked lead"};
+const ackLabels:Record<string,string>={inert_intent_only:"Care acknowledgment staged for review",system_ack_not_human_response:"Automatic receipt does not replace personal follow-up",not_buyer:"No acknowledgment for non-buyer",no_exact_form_care_consent:"No matching form-specific care consent",sender_not_ready:"Sender registration or binding not verified",template_or_sender_not_approved:"Template or sender not approved",opted_out:"Recipient opted out",inbound_reply_received:"Recipient already replied",outbound_attempt_failed:"Prior attempt failed; manual review required",outbound_already_attempted:"Prior outbound attempt exists",repeat_contact_review:"Repeat contact requires review",assignment_changed:"Assignment changed",assignee_inactive:"Assigned staff member is inactive or no longer authorized",source_or_activation_changed:"Source or activation changed",lead_not_new:"Lead no longer new",disabled:"Automation disabled",no_contact_phone:"No matched contact and phone",test_or_linked:"Test or linked lead"};
 function amount(value:number|null|undefined){return value==null?"":(value/100).toFixed(2);}
 export default async function StaffLeadDetail({params,searchParams}:{params:Promise<{clientId:string;inquiryId:string}>;searchParams:Promise<{saved?:string;issue?:string}>}){
  const {clientId,inquiryId}=await params;
@@ -45,14 +45,14 @@ export default async function StaffLeadDetail({params,searchParams}:{params:Prom
   </section>
   {automation&&(!("state" in automation)||automation.state!=="disabled")&&<section className={card} aria-label="Website lead actions">
    <h2 className="text-xl font-bold">Website lead actions</h2>
-   <p className="mt-2 text-sm">Review the buyer identity before assigning a response target. Customer acknowledgment is a draft intent only and cannot send from this workflow.</p>
+   <p className="mt-2 text-sm">Review the buyer identity before assigning a response target. Customer acknowledgment is sent only under separately enabled, verified customer-care settings. It does not replace a human response.</p>
    {"state" in automation?automation.state==="not_classified"?<form className="mt-3 space-y-3" action={classifyWebsiteAutomation.bind(null,clientId,inquiryId,d.assignment_revision,automation.receipt_id,crypto.randomUUID())}>
     <label className="block font-semibold">Classify inquiry<select name="category" className={input} required defaultValue=""><option value="" disabled>Choose one</option><option value="customer_inquiry">Genuine customer inquiry</option><option value="vendor">Vendor / solicitation</option><option value="test">Internal test</option><option value="spam">Spam</option></select></label>
     <button className={btn} type="submit">Save classification</button>
    </form>:<p className="mt-3 text-sm">No eligible new website receipt. Existing actions remain unchanged.</p>:
     <div className="mt-3 space-y-1 text-sm"><p>Classification: {automation.category.replaceAll("_"," ")}</p>
      <p>Response target: {automation.due_at?formatConnectWhen(automation.due_at,d.time_zone):"Not applicable"} ({automation.followup_state.replaceAll("_"," ")})</p>
-     <p>Acknowledgment: {ackLabels[automation.ack_reason]??"Held for review"} — not sent.</p>
+     <p>Acknowledgment: {ackLabels[automation.ack_reason]??"Held for review"} — {automation.acknowledgment.replaceAll("_"," ")}.</p>
     </div>}
   </section>}
   <section className={card} aria-label="Lead notes"><h2 className="text-xl font-bold">Notes</h2>

@@ -100,7 +100,7 @@ export interface MessagingProvider {
   // From a Messaging Service (client messaging, 0063), or from one number
   // (Compass's CRM Lite alert sender) when no service is given.
   sendMessage(sub: SubaccountCredential, opts: {
-    messagingServiceSid?: string | null; from?: string | null; to: string; body: string; statusCallbackUrl: string;
+    messagingServiceSid?: string | null; from?: string | null; exactSender?: boolean; to: string; body: string; statusCallbackUrl: string;
   }): Promise<SendResult>;
   // The most recent messages between two numbers in the subaccount, newest
   // first (CRM Lite: checked before any resend whose outcome is unknown).
