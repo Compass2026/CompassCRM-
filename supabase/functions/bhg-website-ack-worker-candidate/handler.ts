@@ -34,3 +34,20 @@ export function createWebsiteAckWorker(deps:Deps){return async (req:Request)=>{
  const states:Record<string,number>={};for(const id of rows){const r=await dispatchWebsiteAck(deps,deps.configuredTenant,id);const state=String(r.state);states[state]=(states[state]??0)+1;}
  return Response.json({state:'complete',checked:rows.length,states});
 }}
+
+// A scheduled wake uses expiring, single-consumption proof issued by the
+// private database cron function. No permanent secret in the HTTP queue and
+// no client/inquiry selection from the incoming request.
+export function createScheduledWebsiteAckHandler(deps:Deps,clientId:string,consume:(client:string,token:string)=>Promise<boolean>){
+ const original=createWebsiteAckWorker(deps);
+ return async(req:Request)=>{
+  if(req.method!=='POST')return original(req);
+  const token=req.headers.get('x-compass-ack-schedule-token');
+  if(token===null)return original(req);
+  if(!/^[0-9a-f]{64}$/.test(token))return Response.json({error:'unauthorized'},{status:401});
+  let allowed=false;try{allowed=await consume(clientId,token)}catch{return Response.json({state:'unavailable'},{status:503})}
+  if(!allowed)return Response.json({error:'unauthorized'},{status:401});
+  const scheduled=createWebsiteAckWorker({...deps,configuredTenant:clientId,enabled:true,workerSecret:token});
+  return scheduled(new Request(req.url,{method:'POST',headers:{'x-compass-ack-worker-secret':token}}));
+ };
+}

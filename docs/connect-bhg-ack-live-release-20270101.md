@@ -1,0 +1,18 @@
+# BHG Safety customer-care acknowledgment — Jan 1, 2027
+
+## Production scope
+
+Owner approved the draft and sender, the disabled installation, one isolated owner test, and subsequently activation for Safety only. `website_ack_dispatch_settings` and `website_ack_scheduler_settings` hold the exact Safety website source, effective 2027-01-02 00:17:53.223642 UTC. The other two BHG sites retain the manager-only capture/alert path, with no customer auto-SMS. Existing manual communications and inbound handling were not modified.
+
+The scheduler issues an expiring single-use token only for an eligible, freshly received and genuinely classified, explicitly opted-in inquiry. The token is hashed in a private RLS table; pg_net receives only a 90-second one-use proof and the project's public anon JWT, never a persistent worker secret. The `net` schema is not exposed by PostgREST (production public probe HTTP 406). Worker JWT verification, service-role consumption, current consent/STOP checks, canonical pending row, final fence, sender verification and no retries on uncertain/failed sends remain mandatory. Acknowledgment is not a human response; the 60-minute personal follow-up target is retained.
+
+Cron `bhg-safety-website-ack-every-minute` (job 39) uses the owner-only issuer. No deployment should automatically add rows or turn on a tenant. Disable the existing scheduler and dispatch config together to pause; never modify the underlying communication account, manual sends, or inbound lead capture. Monitor worker attempts, receipt statuses, duplicate/failure/STOP, supervisor follow-up, and sender proof expiry. Extend proof only after fresh exact positive provider verification; no backdating. Initial proof expires 2027-01-03 00:10:32 UTC.
+
+## Release receipts
+
+- PR #314 (merge `6dcc0d0c63aa342047404f37a1bfc057c02a4e5b`) initially installed a default-off customer worker and exact dispatch SQL, 12 CI jobs passed. Production Vercel `dpl_3UDGybMPAEr9EHYcABwDeGxSZ9tP` READY and worker v1 JWT protected; zero config and attempts.
+- Isolated owner-only one-time test used separate test authorization and the same actual dispatcher/provider, with no normal buyer classification, sales assignment, or lead attribution. Actual provider delivered at 2027-01-02 00:10:32.942977 UTC, under four seconds from dispatch start; owner confirmed. Authorization expired immediately, test reserve/fence service privileges revoked, receipt preserved. Test function is scoped to that one expired ID; never reopen or retry it. See one-shot SQL and test source; the protective revocation was `revoke execute on function public.connect_bhg_ack_test_reserve(uuid,text), public.connect_bhg_ack_test_fence(uuid,text,uuid) from service_role;`.
+- Native PostgreSQL 17.6 replay of 176 migrations plus actual roles, lock, dispatch, exact form consent, provider fence, system test, scheduler disabled/idle, one-use token, STOP and cross-tenant rejection all passed. 11 scheduler/transport synthetic tests, Deno entrypoint check passed. No test provider sends in those isolated QA runs.
+- Scheduler SQL SHA256 `9f4cdd0705d378ace344f32c9584cd09c7c116f50c7facc98e196629a117c5b0` installed separately; worker v2 JWT verified, hash `d68306c6545e135da6a20766554791b7de56866809db3f827e6cecfe99323cb5`; actual invalid-token request returned HTTP401. Initial disabled cron run passed; first postactivation minute passed at 00:18 UTC. No genuine customer attempt yet at activation, which is not an actual customer-send proof. Monitor first actual eligible inquiry separately.
+
+These are source-reconciliation documents, not automatic migrations or authorization to re-run a production release. No new secrets or schedules are deployed by merging these docs.
