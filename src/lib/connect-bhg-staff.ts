@@ -97,7 +97,7 @@ export function bhgWebsiteAutomationEnabled(){
 export type WebsiteAutomationStatus =
  {state:"disabled"|"not_eligible"}|
  {state:"not_classified";receipt_id:string}|
- {category:"customer_inquiry"|"vendor"|"test"|"spam";due_at:string|null;followup_state:string;ack_intent:boolean;ack_reason:string;acknowledgment:"not_sent"};
+ {category:"customer_inquiry"|"vendor"|"test"|"spam";due_at:string|null;followup_state:string;ack_intent:boolean;ack_reason:string;acknowledgment:"not_sent"|"pending"|"submitted"|"delivered"|"failed"};
 function parseWebsiteAutomationStatus(data:unknown):WebsiteAutomationStatus|null{
  if(!data||typeof data!=="object")return null;
  const v=data as Record<string,unknown>;
@@ -107,7 +107,7 @@ function parseWebsiteAutomationStatus(data:unknown):WebsiteAutomationStatus|null
  if(typeof v.category==="string"&&["customer_inquiry","vendor","test","spam"].includes(v.category)&&
    (v.due_at===null||(typeof v.due_at==="string"&&Number.isFinite(Date.parse(v.due_at))))&&
    typeof v.followup_state==="string"&&["none","held","due","scheduled","needs_manual_response"].includes(v.followup_state)&&
-   typeof v.ack_intent==="boolean"&&typeof v.ack_reason==="string"&&v.acknowledgment==="not_sent")
+   typeof v.ack_intent==="boolean"&&typeof v.ack_reason==="string"&&typeof v.acknowledgment==="string"&&["not_sent","pending","submitted","delivered","failed"].includes(v.acknowledgment))
     return v as WebsiteAutomationStatus;
  return null;
 }

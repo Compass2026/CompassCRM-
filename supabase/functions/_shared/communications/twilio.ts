@@ -164,9 +164,10 @@ export function createTwilioProvider(fetchImpl: FetchLike): ProvisioningProvider
 
     async sendMessage(c: SubaccountCredential, opts): Promise<SendResult> {
       if (!opts.messagingServiceSid && !opts.from) throw new Error("a message needs a Messaging Service or a From number");
+      if (opts.exactSender && (!opts.messagingServiceSid || !opts.from)) throw new Error("an exact sender requires a Messaging Service and From number");
       const j = await call(c, "POST", sub(c, "/Messages.json"), {
         MessagingServiceSid: opts.messagingServiceSid || undefined,
-        From: opts.messagingServiceSid ? undefined : opts.from || undefined,
+        From: opts.exactSender ? opts.from || undefined : opts.messagingServiceSid ? undefined : opts.from || undefined,
         To: opts.to,
         Body: opts.body,
         StatusCallback: opts.statusCallbackUrl,
