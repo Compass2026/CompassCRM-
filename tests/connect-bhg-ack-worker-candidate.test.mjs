@@ -26,3 +26,10 @@ test('production adapter fails closed on error, null, or invalid response',async
   const store=createWebsiteAckStore(async()=>v);await assert.rejects(()=>store.rpc('connect_bhg_website_ack_reserve',{p_client:tenant,p_inquiry:id}),/ack_rpc_unconfirmed/);
  }
 });
+
+test('scheduled wake consumes only a scoped one-shot token, rejects malformed/replay and ignores caller body',async()=>{
+ const {createScheduledWebsiteAckHandler}=await import('../supabase/functions/bhg-website-ack-worker-candidate/handler.ts');const t='c'.repeat(64),consumed=[],calls=[];let used=false;
+ const h=createScheduledWebsiteAckHandler({configuredTenant:null,enabled:false,workerSecret:null,list:async c=>{calls.push(c);return [id]},store:{rpc:async()=>({state:'held'})},provider:{sendMessage:async()=>{throw Error('must not send')}},credentials:async()=>null,callbackBase:async()=>''},tenant,async(c,v)=>{consumed.push([c,v]);if(used||v!==t)return false;used=true;return true});
+ const request=(v)=>new Request('https://private.invalid/worker',{method:'POST',headers:{'x-compass-ack-schedule-token':v},body:JSON.stringify({clientId:crypto.randomUUID()})});
+ assert.equal((await h(request('bad'))).status,401);assert.equal(consumed.length,0);assert.equal((await h(request(t))).status,200);assert.deepEqual(calls,[tenant]);assert.deepEqual(consumed,[[tenant,t]]);assert.equal((await h(request(t))).status,401);assert.equal(calls.length,1);
+});
